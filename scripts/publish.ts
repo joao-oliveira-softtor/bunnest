@@ -103,7 +103,14 @@ export async function publish(dir: string, npm = 'npm', root = packagesRoot): Pr
       continue;
     }
     console.log(`publish ${pkg.name}@${pkg.version}`);
-    await run([npm, 'publish', tarball, '--access', 'public']);
+    await run([
+      npm,
+      'publish',
+      tarball,
+      '--access',
+      'public',
+      ...(pkg.version.includes('-') ? ['--tag', 'next'] : []),
+    ]);
   }
 }
 
