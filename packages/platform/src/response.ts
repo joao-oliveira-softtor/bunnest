@@ -316,22 +316,30 @@ export class BunResponse extends Writable {
   private commit(body: BodyInit | null, bufferedBody?: Buffer | BunFile): void {
     if (this.committed) return;
     this.committed = true;
-    const headers = new Headers();
-    for (const { name, value } of this.headerMap.values()) {
-      if (Array.isArray(value)) for (const v of value) headers.append(name, v);
-      else headers.set(name, value);
+    try {
+      const headers = new Headers();
+      for (const { name, value } of this.headerMap.values()) {
+        if (Array.isArray(value)) for (const v of value) headers.append(name, v);
+        else headers.set(name, value);
+      }
+      if (this.req.method === 'HEAD' && bufferedBody && !headers.has('content-length')) {
+        const size = 'size' in bufferedBody ? bufferedBody.size : bufferedBody.byteLength;
+        headers.set('content-length', String(size));
+      }
+      this.resolveResponse(
+        new Response(body, {
+          status: this.statusCode,
+          statusText: this.statusMessage || undefined,
+          headers,
+        }),
+      );
+    } catch {
+      // Bun's Response rejects statuses outside 200-599 (except 101), which Express would send.
+      try {
+        if (body instanceof ReadableStream) void body.cancel().catch(() => {});
+      } catch {}
+      this.resolveResponse(new Response('Internal Server Error', { status: 500 }));
     }
-    if (this.req.method === 'HEAD' && bufferedBody && !headers.has('content-length')) {
-      const size = 'size' in bufferedBody ? bufferedBody.size : bufferedBody.byteLength;
-      headers.set('content-length', String(size));
-    }
-    this.resolveResponse(
-      new Response(body, {
-        status: this.statusCode,
-        statusText: this.statusMessage || undefined,
-        headers,
-      }),
-    );
   }
 
   private isBodyless(): boolean {

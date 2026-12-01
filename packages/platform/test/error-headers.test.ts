@@ -125,3 +125,44 @@ describe('invalid header names', () => {
     expect(res.status).toBe(200);
   });
 });
+
+type StatusRes = {
+  status(n: number): void;
+  write(s: string): void;
+  end(s?: string): void;
+};
+
+@Controller('bad-status')
+class BadStatusController {
+  @Get('buffered')
+  buffered(@Res() res: StatusRes) {
+    res.status(600);
+    res.end('x');
+  }
+
+  @Get('streamed')
+  streamed(@Res() res: StatusRes) {
+    res.status(600);
+    res.write('a');
+    res.end();
+  }
+}
+
+@Module({ controllers: [BadStatusController] })
+class BadStatusModule {}
+
+describe('status Bun cannot send', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await bootstrap(BadStatusModule);
+  });
+  afterAll(() => t.close());
+
+  for (const route of ['buffered', 'streamed']) {
+    it(`${route} 600 gets a plain 500 instead of no response`, async () => {
+      const res = await t.fetch(`/bad-status/${route}`, { signal: AbortSignal.timeout(1000) });
+      expect(res.status).toBe(500);
+      expect(await res.text()).toBe('Internal Server Error');
+    });
+  }
+});

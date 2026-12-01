@@ -42,6 +42,10 @@ Exactly like Express, and unlike Fastify. A `@Get(':id')` declared above `@Get('
 
 `@Header('Content-Type', 'text/plain')` and `res.set('Content-Type', 'text/plain')` produce `text/plain; charset=utf-8`. The Node-level `res.setHeader()` writes the value verbatim. This mirrors Express, where `res.set` normalizes and `setHeader` does not.
 
+## Statuses outside 200-599 answer `500`
+
+Express sends any status, such as `res.status(600)`. Bun's `Response` rejects every code outside 200-599 except 101, so the adapter answers a plain `500 Internal Server Error` instead.
+
 ## Bun caps every request body, uploads included
 
 `Bun.serve()` rejects a body above `serve.maxRequestBodySize` (128 MiB by default) with `413` before multer sees it, and drops a connection idle longer than `serve.idleTimeout`. Express has neither cap. Raise them for large or slow [uploads](../file-upload/).
