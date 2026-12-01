@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { Readable } from 'node:stream';
 import {
   Controller,
@@ -41,6 +41,7 @@ const boot = async (module: Type<unknown>, configure: (a: BunAdapter) => void, o
 afterEach(async () => {
   for (const t of apps) await t.close();
   apps = [];
+  mock.restore();
 });
 
 describe('adapter options and settings', () => {
