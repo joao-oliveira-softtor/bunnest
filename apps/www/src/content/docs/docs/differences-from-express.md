@@ -50,7 +50,7 @@ Express sends any status, such as `res.status(600)`. Bun's `Response` rejects ev
 
 `Bun.serve()` rejects a body above `serve.maxRequestBodySize` (128 MiB by default) with `413` before multer sees it, and drops a connection idle longer than `serve.idleTimeout`. Express has neither cap. Raise them for large or slow [uploads](../file-upload/).
 
-The `413` also closes the connection early: when a body is over `serve.maxRequestBodySize` (Bun answers, the adapter never sees it) or over `bodyLimit` by `Content-Length`, Bun sends the `413` and closes the connection without reading the rest of the body. A client that is still uploading may see a connection reset (`ECONNRESET`/`EPIPE`) instead of the `413`. Express (body-parser) reads and discards the rest, so the client always gets the `413`. Keep a size check on the client before uploading, and treat a reset during a large upload as probably "too large" when you know the server limit (measured on Bun 1.4.5).
+The `413` also closes the connection early: when a body is over `serve.maxRequestBodySize` (Bun answers, the adapter never sees it), Bun sends the `413` and closes the connection without reading the rest of the body. A client that is still uploading may see a connection reset (`ECONNRESET`/`EPIPE`) instead of the `413`. Express (body-parser) reads and discards the rest, so the client always gets the `413`. Keep a size check on the client before uploading, and treat a reset during a large upload as probably "too large" when you know the server limit (measured on Bun 1.4.5).
 
 ## Urlencoded bodies are limited to 1000 parameters
 
