@@ -62,6 +62,40 @@
         "@types/node": "^24.0.0",
       },
     },
+    "packages/graphql": {
+      "name": "@softtor/bunnest-graphql",
+      "version": "0.5.0",
+      "devDependencies": {
+        "@apollo/server": "5.5.3",
+        "@graphql-yoga/nestjs": "5.1.1",
+        "@nestjs/apollo": "14.2.2",
+        "@nestjs/common": "12.6.3",
+        "@nestjs/core": "12.6.3",
+        "@nestjs/graphql": "14.2.2",
+        "@softtor/bunnest-platform": "workspace:*",
+        "graphql": "16.13.2",
+        "graphql-yoga": "6.1.1",
+        "reflect-metadata": "0.2.2",
+        "rxjs": "7.8.2",
+      },
+      "peerDependencies": {
+        "@apollo/server": "^5.5.3",
+        "@graphql-yoga/nestjs": "^5.1.1",
+        "@nestjs/apollo": "^14.2.2",
+        "@nestjs/common": "^12.0.0",
+        "@nestjs/core": "^12.0.0",
+        "@nestjs/graphql": "^14.2.2",
+        "@softtor/bunnest-platform": "0.5.0",
+        "graphql": "^16.11.0",
+        "graphql-yoga": "^6.1.1",
+      },
+      "optionalPeers": [
+        "@apollo/server",
+        "@graphql-yoga/nestjs",
+        "@nestjs/apollo",
+        "graphql-yoga",
+      ],
+    },
     "packages/platform": {
       "name": "@softtor/bunnest-platform",
       "version": "0.5.0",
@@ -71,13 +105,9 @@
         "proxy-addr": "^2.0.8",
       },
       "devDependencies": {
-        "@apollo/server": "5.5.3",
-        "@graphql-yoga/nestjs": "5.1.1",
-        "@nestjs/apollo": "14.2.2",
         "@nestjs/cache-manager": "12.0.5",
         "@nestjs/common": "12.6.3",
         "@nestjs/core": "12.6.3",
-        "@nestjs/graphql": "14.2.2",
         "@nestjs/jwt": "12.0.5",
         "@nestjs/microservices": "12.6.3",
         "@nestjs/passport": "12.0.2",
@@ -106,8 +136,6 @@
         "ejs": "7.0.1",
         "express": "5.3.0",
         "express-session": "1.19.0",
-        "graphql": "16.13.2",
-        "graphql-yoga": "6.1.1",
         "handlebars": "4.7.10",
         "helmet": "8.3.0",
         "multer": "2.5.0",
@@ -693,6 +721,8 @@
     "@softtor/bunnest-bench": ["@softtor/bunnest-bench@workspace:bench"],
 
     "@softtor/bunnest-example-basic": ["@softtor/bunnest-example-basic@workspace:examples/basic"],
+
+    "@softtor/bunnest-graphql": ["@softtor/bunnest-graphql@workspace:packages/graphql"],
 
     "@softtor/bunnest-platform": ["@softtor/bunnest-platform@workspace:packages/platform"],
 
