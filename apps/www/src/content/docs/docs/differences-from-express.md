@@ -61,7 +61,7 @@ The `413` also closes the connection early: when a body is over `serve.maxReques
 Bun parses the request line and headers first, so a few requests never reach the router the way Express sees them (measured on Bun 1.4.5):
 
 - **GET and HEAD bodies are dropped.** `req.body` is `{}` for a `GET` that carries a body. Express parses it.
-- **`Content-Encoding: gzip` request bodies get `400`.** Express inflates them. A `br` or `deflate` label on a plain-text body is accepted, where Express answers `400`. There is no decompression bomb to defend against.
+- **`Content-Encoding: gzip` request bodies get `400`.** Express inflates them. A `br` or `deflate` label on a plain-text body is accepted, where Express (5.3.0, measured with `express.text()` and `express.json()`) answers `400` for a body that is not really compressed. There is no decompression bomb to defend against.
 - **The query string has no 1000-pair cap.** Express truncates at 1000 keys. Here the limit is Bun's header size, near 16 KB.
 - **The path is normalized first.** `./`, `%2e%2e` and `#` in the path are resolved before routing, so the router and its middleware always see the cleaned path.
 - **Odd request targets.** A target of `*` (`OPTIONS *`, `GET *users`) gets an empty `400` from Bun, where Express answers `404`. An absolute-form target with a query (`http://host?a/users`) becomes `/?a/users`.
