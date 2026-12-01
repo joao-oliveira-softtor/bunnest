@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import 'reflect-metadata';
-import { Controller, type INestApplication, Module, Post, Req } from '@nestjs/common';
+import { Controller, Module, Post, Req } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { BunAdapter } from '../src/index.js';
@@ -93,7 +93,7 @@ describe('urlencoded parameterLimit', () => {
   }
 
   test('json ignores the option', async () => {
-    const app: INestApplication = await NestFactory.create(EchoModule, new BunAdapter(), {
+    const app = await NestFactory.create(EchoModule, new BunAdapter(), {
       logger: false,
     });
     expect(() => app.useBodyParser('json', { parameterLimit: 0 })).not.toThrow();
