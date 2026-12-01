@@ -16,6 +16,8 @@ export interface BunServeOptions {
   /** TLS options; set automatically from Nest's `httpsOptions`. */
   tls?: TLSOptions;
   reusePort?: boolean;
+  /** Bun's experimental HTTP/2: h2c prior knowledge, or ALPN `h2` with TLS. */
+  http2?: boolean;
   development?: boolean;
   /** Max milliseconds a graceful `close()` waits for in-flight requests before forcing. Default 10000. */
   shutdownTimeout?: number;

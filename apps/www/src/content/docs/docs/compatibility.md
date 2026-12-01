@@ -34,6 +34,7 @@ Every ✅ row has an integration test in `packages/platform/test` (WebSocket and
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
 | `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)`, `app.enable()` / `app.disable()` | ✅ |
 | `httpsOptions` (Bun TLS options only, see [Differences](../differences-from-express/)), `forceCloseConnections`, `return503OnClosing`, graceful shutdown (503 also for a request queued on a keep-alive connection) | ✅ |
+| HTTP/2 via `serve: { http2: true }` (Bun's experimental option: cleartext prior knowledge and TLS ALPN; HTTP/1.1 still served on the same port; tested on Bun 1.4.5) | ⚠️ experimental |
 | Unix socket listen | ✅ |
 | App type inferred: `NestFactory.create(AppModule, new BunAdapter())` returns `NestBunApplication` | ✅ |
 | `app.getUrl()` (loopback without a host, `0.0.0.0` → `127.0.0.1`, `https://`) and `listen()` rejecting `EADDRINUSE` / `EADDRNOTAVAIL` | ✅ |

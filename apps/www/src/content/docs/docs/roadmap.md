@@ -11,7 +11,7 @@ description: What is planned for bunnest after the HTTP adapter.
 
 - Make `--adapter bun` the default in `@softtor/create-bunnest` (multipart, which blocked it, has landed).
 - A supported GraphQL driver: today the stock Yoga and Apollo drivers refuse the `bun` platform and only a driver subclass works (see [Compatibility](../compatibility/#graphql)).
-- HTTP/2 when `Bun.serve` exposes it.
+- Stable HTTP/2: it works today through Bun's experimental `serve: { http2: true }` (see [Configuration](../configuration/)); what is missing is stability in Bun. HTTP/3 is untested.
 
 ## Not planned
 

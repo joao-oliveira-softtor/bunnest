@@ -49,6 +49,7 @@ new BunAdapter({
 | `shutdownTimeout` | `10000` | Milliseconds `app.close()` waits for in-flight requests before dropping them. |
 | `reusePort` | `false` | Let several processes bind the same port (cluster mode). |
 | `tls` | | TLS options. Set automatically from Nest's `httpsOptions`. |
+| `http2` | | Bun's experimental HTTP/2: cleartext prior knowledge (`curl --http2-prior-knowledge`), or ALPN `h2` over TLS. HTTP/1.1 is still served on the same port. Tested on Bun 1.4.5. |
 | `development` | | Bun's development mode (verbose errors). |
 
 ## Nest application options
