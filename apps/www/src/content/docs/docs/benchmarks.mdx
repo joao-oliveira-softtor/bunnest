@@ -42,7 +42,7 @@ The same bench on Windows 11 Pro, outside WSL: Intel Core i7-12650H (10 cores, 1
 | adapter router, no Nest | 58,909 req/s | 2.18 ms | 50,877 req/s | 2.40 ms |
 | `Bun.serve`, no framework | 70,842 req/s | 1.44 ms | 63,938 req/s | 1.68 ms |
 
-The ordering matches the chart above, with smaller gaps: the Bun adapter leads Fastify by 6-7% on both routes. Ordinary desktop apps were left running during the runs, and the first run's first three adapters came in 40-75% lower than the other two runs, so read these as an ordering rather than a ceiling.
+The ordering matches the chart above, with smaller gaps: the Bun adapter leads Fastify by 6-7% on both routes in that run (see [Later measurements](#later-measurements)). Ordinary desktop apps were left running during the runs, and the first run's first three adapters came in 40-75% lower than the other two runs, so read these as an ordering rather than a ceiling.
 
 ## Later measurements
 
