@@ -608,7 +608,9 @@ export class BunResponse extends Writable {
       },
       (err) => {
         if (callback) return callback(err);
-        this.emit('error', err);
+        const next = this.req.next as NextFunction | undefined;
+        if (next) return next(err);
+        if (!this.headersSent) this.status((err as { status?: number }).status ?? 500).end();
       },
     );
   }

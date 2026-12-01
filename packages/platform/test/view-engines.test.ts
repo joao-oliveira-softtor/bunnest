@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { Controller, Get, Module, Render } from '@nestjs/common';
+import { Controller, Get, Module, Render, Res } from '@nestjs/common';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -136,6 +136,33 @@ describe('app.engine() lookup like Express', () => {
     try {
       expect(await (await t.fetch('/ext')).text()).toBe('tpl:Hello Tom');
       expect((await t.fetch('/dot')).status).toBe(500);
+    } finally {
+      await t.close();
+    }
+  });
+});
+
+describe('render() without a callback', () => {
+  @Controller()
+  class DirectController {
+    @Get()
+    index(@Res() res: { render(view: string, data: object): void }) {
+      res.render('nothere', {});
+    }
+  }
+  @Module({ controllers: [DirectController] })
+  class DirectModule {}
+
+  it('answers 500 when the view is missing, instead of hanging', async () => {
+    const t = await bootstrap(DirectModule, {
+      configure: (app) => {
+        app.setBaseViewsDir(views);
+        app.setViewEngine('ejs');
+      },
+    });
+    try {
+      const r = await t.fetch('/', { signal: AbortSignal.timeout(1000) });
+      expect(r.status).toBe(500);
     } finally {
       await t.close();
     }
