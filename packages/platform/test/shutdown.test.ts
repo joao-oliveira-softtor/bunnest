@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import * as http from 'node:http';
-import { Controller, Get, Module } from '@nestjs/common';
+import { Controller, Get, Injectable, Module, type OnModuleDestroy } from '@nestjs/common';
 import { bootstrap } from './helpers.js';
 
 /** Resolved by the slow handler when it is entered; re-armed by each test. */
@@ -95,5 +95,86 @@ describe('graceful shutdown', () => {
 
     await closePromise;
     agent.destroy();
+  });
+});
+
+// Ported from nestjs/nest v12.6.3 integration/graceful-shutdown/e2e/node.spec.ts (MIT).
+let hookEntered: Promise<void>;
+let enterHook: () => void;
+let hookReleased: Promise<void>;
+let releaseHook: () => void;
+
+@Injectable()
+class SlowShutdownHook implements OnModuleDestroy {
+  onModuleDestroy() {
+    enterHook();
+    return hookReleased;
+  }
+}
+@Module({ controllers: [SlowController], providers: [SlowShutdownHook] })
+class SlowHookModule {}
+
+const requestSlow = (port: number, agent: http.Agent | false = false) =>
+  new Promise<http.IncomingMessage>((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: '/slow', agent }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res));
+      })
+      .on('error', reject);
+  });
+
+describe('graceful shutdown while the shutdown hooks run', () => {
+  const portOf = (url: string) => Number(new URL(url).port);
+
+  it('answers 503 with Connection: close before Nest middleware runs', async () => {
+    hookEntered = new Promise((r) => (enterHook = r));
+    hookReleased = new Promise((r) => (releaseHook = r));
+    let hits = 0;
+    const t = await bootstrap(SlowHookModule, {
+      app: { return503OnClosing: true },
+      configure: (app) => {
+        app.use((_req: unknown, _res: unknown, next: () => void) => {
+          hits += 1;
+          next();
+        });
+      },
+    });
+    const port = portOf(t.url);
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      arm();
+      expect((await requestSlow(port, agent)).statusCode).toBe(200);
+      expect(hits).toBe(1);
+
+      const closed = t.close();
+      await hookEntered;
+      const res = await requestSlow(port, agent);
+      expect(res.statusCode).toBe(503);
+      expect(res.headers.connection).toBe('close');
+      expect(hits).toBe(1);
+
+      releaseHook();
+      await closed;
+    } finally {
+      releaseHook();
+      agent.destroy();
+    }
+  });
+
+  it('keeps serving while the hooks run when return503OnClosing is not set', async () => {
+    hookEntered = new Promise((r) => (enterHook = r));
+    hookReleased = new Promise((r) => (releaseHook = r));
+    const t = await bootstrap(SlowHookModule);
+    try {
+      arm();
+      const closed = t.close();
+      await hookEntered;
+      expect((await requestSlow(portOf(t.url))).statusCode).toBe(200);
+      releaseHook();
+      await closed;
+    } finally {
+      releaseHook();
+    }
   });
 });
