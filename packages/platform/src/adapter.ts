@@ -25,6 +25,7 @@ import { BunHttpServer, type BunServeOptions } from './server.js';
 import { serveStatic, type StaticOptions } from './static.js';
 import { addLeadingSlash, isNil, isObject, stripEndSlash } from './utils.js';
 import { applyVersionFilter } from './version-filter.js';
+import type { NestBunApplication } from './interfaces.js';
 import { ViewRenderer, type ViewEngineOption } from './views.js';
 
 export interface BunAdapterOptions {
@@ -47,7 +48,12 @@ type OnResponseHook = (req: BunRequest, res: BunResponse) => unknown;
  * await app.listen(3000);
  * ```
  */
-export class BunAdapter extends AbstractHttpAdapter<BunHttpServer, BunRequest, BunResponse> {
+export class BunAdapter extends AbstractHttpAdapter<
+  BunHttpServer,
+  BunRequest,
+  BunResponse,
+  NestBunApplication
+> {
   private readonly logger = new Logger(BunAdapter.name);
   private readonly routerMethodFactory = new RouterMethodFactory();
   private readonly registeredPrefixes = new Set<string>();

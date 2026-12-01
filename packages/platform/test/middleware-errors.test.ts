@@ -163,5 +163,5 @@ describe('Errors from middleware', () => {
   });
 
   // Needs res.sendFile (L06, wave 2): a filter whose res.sendFile() fails must not loop forever.
-  it.todo('does not run a filter again and again when its res.sendFile() fails');
+  it.todo('does not run a filter again and again when its res.sendFile() fails', () => {});
 });
