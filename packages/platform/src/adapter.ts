@@ -3,10 +3,8 @@ import {
   HttpException,
   HttpStatus,
   Logger,
-  PayloadTooLargeException,
   RequestMethod,
   StreamableFile,
-  UnsupportedMediaTypeException,
   type NestApplicationOptions,
   type VersioningOptions,
 } from '@nestjs/common';
@@ -555,8 +553,6 @@ export class BunAdapter extends AbstractHttpAdapter<
     if ((error instanceof SyntaxError || error instanceof URIError) && e.status === 400) {
       return new BadRequestException(error.message, { cause: error });
     }
-    if (e?.status === 413) return new PayloadTooLargeException((error as Error).message);
-    if (e?.status === 415) return new UnsupportedMediaTypeException((error as Error).message);
     if (
       error instanceof Error &&
       typeof e.expose === 'boolean' &&

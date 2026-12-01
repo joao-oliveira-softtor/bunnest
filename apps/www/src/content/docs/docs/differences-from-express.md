@@ -42,12 +42,6 @@ Exactly like Express, and unlike Fastify. A `@Get(':id')` declared above `@Get('
 
 `@Header('Content-Type', 'text/plain')` and `res.set('Content-Type', 'text/plain')` produce `text/plain; charset=utf-8`. The Node-level `res.setHeader()` writes the value verbatim. This mirrors Express, where `res.set` normalizes and `setHeader` does not.
 
-## `413` and `415` are mapped to Nest exceptions
-
-Body-limit and charset failures surface as `PayloadTooLargeException` and `UnsupportedMediaTypeException`, so your exception filters see them. Express leaves them as generic errors.
-
-A user error with status `413` or `415` keeps its message even with `expose: false`; Express answers the status text.
-
 ## Bun caps every request body, uploads included
 
 `Bun.serve()` rejects a body above `serve.maxRequestBodySize` (128 MiB by default) with `413` before multer sees it, and drops a connection idle longer than `serve.idleTimeout`. Express has neither cap. Raise them for large or slow [uploads](../file-upload/).

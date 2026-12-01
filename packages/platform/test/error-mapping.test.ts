@@ -49,6 +49,7 @@ const errors: Record<string, () => unknown> = {
   '/http4xx': () => httpError(404, true),
   '/hidden': () => httpError(403, false),
   '/http5xx': () => httpError(503, false),
+  '/hidden413': () => httpError(413, false),
 };
 
 describe('mapException (as @nestjs/platform-express)', () => {
@@ -112,9 +113,15 @@ describe('mapException (as @nestjs/platform-express)', () => {
     expect(res.status).toBe(503);
   });
 
-  it('keeps answering 413 Payload Too Large with the Nest error name', async () => {
+  it('answers 413 like Express', async () => {
     const { status, body } = await plain.json('/echo', jsonInit('POST', { data: 'x'.repeat(500) }));
     expect(status).toBe(413);
-    expect(body.error).toBe('Payload Too Large');
+    expect(body).toEqual({ statusCode: 413, message: 'request entity too large' });
+  });
+
+  it('hides the message of a 413 that is not exposed', async () => {
+    const { status, body } = await plain.json('/hidden413');
+    expect(status).toBe(413);
+    expect(body).toEqual({ statusCode: 413, message: 'Payload Too Large' });
   });
 });

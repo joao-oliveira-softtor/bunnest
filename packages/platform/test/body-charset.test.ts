@@ -128,9 +128,7 @@ describe('body charsets', () => {
     });
   });
 
-  // adapter.ts `mapException` wraps 413/415 in Nest exceptions, which add an `error` key the
-  // official body is without (`{statusCode, message}`). The cause is in adapter.ts, not here.
-  it.skip('should answer 413 and 415 with exactly {statusCode, message} (adapter.ts mapException adds "error")', async () => {
+  it('should answer 413 and 415 with exactly {statusCode, message}', async () => {
     t = await useParser('json', { limit: 10 });
     expect(await (await post('application/json', '{"a":"xxxxxxxxxx"}')).json()).toEqual({
       statusCode: 413,
