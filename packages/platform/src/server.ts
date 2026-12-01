@@ -51,6 +51,15 @@ export interface ServerAddress {
   port: number;
 }
 
+function toListenError(error: unknown): Error {
+  const err = error instanceof Error ? error : new Error(String(error));
+  // Bun reports ERR_OUT_OF_RANGE; Node's listen() reports ERR_SOCKET_BAD_PORT
+  if ((err as NodeJS.ErrnoException).code === 'ERR_OUT_OF_RANGE') {
+    (err as NodeJS.ErrnoException).code = 'ERR_SOCKET_BAD_PORT';
+  }
+  return err;
+}
+
 // shortcut: swaps the prototype so core's `instanceof tls.Server` (getUrl https) passes; not a
 // documented API. Upgrade: when core reads the protocol from the options, or Bun.serve can be
 // wrapped by a real tls.Server. Covered by https.test.ts, which fails if this stops working.
@@ -144,60 +153,69 @@ export class BunHttpServer extends EventEmitter {
       return this;
     }
     this.host = hostname ?? '0.0.0.0';
-    const { shutdownTimeout: _shutdownTimeout, ...serveOptions } = this.options;
-    const websocket = this.upgradeHook && this.dispatcher(this.upgradeHook.websocket);
-    const base = {
-      idleTimeout: 120,
-      ...serveOptions,
-      ...(websocket && { websocket }),
-      fetch: async (request: Request, server: Server<unknown>) => {
-        const hook = this.hookFor(request);
-        if (hook) {
-          const handled = await hook.fetch(request, server);
-          // true: the upgrade went through and Bun must get `undefined` back.
-          if (handled === true) return undefined;
-          if (handled) return handled;
-        }
-        // Only requests that arrive while draining close their connection: one already in flight
-        // keeps it, so a request queued behind it on that connection still gets an answer
-        // (the 503 of return503OnClosing), as with Express.
-        const draining = this.closing;
-        const response = await this.fetchHandler(request, server);
-        if (draining) {
-          try {
-            response.headers.set('connection', 'close');
-          } catch {
-            /* immutable headers */
-          }
-        }
-        return response;
-      },
-      error: (error: Error) => {
-        this.emit('clientError', error);
-        return new Response('Internal Server Error', { status: 500 });
-      },
-    };
     try {
-      if (typeof port === 'string' && !/^\d+$/.test(port)) {
-        this.unixPath = port;
-        this.bun = Bun.serve({ ...base, unix: port } as never);
-      } else {
-        this.bun = Bun.serve({ ...base, port: Number(port), hostname } as never);
-      }
+      this.bun = this.serve(port, hostname);
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      // Bun reports ERR_OUT_OF_RANGE; Node's listen() reports ERR_SOCKET_BAD_PORT
-      if ((err as NodeJS.ErrnoException).code === 'ERR_OUT_OF_RANGE') {
-        (err as NodeJS.ErrnoException).code = 'ERR_SOCKET_BAD_PORT';
-      }
-      if (this.listenerCount('error') > 0) this.emit('error', err);
-      else if (callback) callback(err);
-      else throw err;
+      this.failListen(toListenError(error), callback);
       return this;
     }
     this.emit('listening');
     callback?.();
     return this;
+  }
+
+  /** Tells `Bun.serve` where to listen: a unix socket path or a port, as Node's listen() does. */
+  private serve(port: number | string, hostname?: string): Server<unknown> {
+    const base = this.serveOptions();
+    if (typeof port === 'string' && !/^\d+$/.test(port)) {
+      this.unixPath = port;
+      return Bun.serve({ ...base, unix: port } as never);
+    }
+    return Bun.serve({ ...base, port: Number(port), hostname } as never);
+  }
+
+  private serveOptions() {
+    const { shutdownTimeout: _shutdownTimeout, ...serveOptions } = this.options;
+    const websocket = this.upgradeHook && this.dispatcher(this.upgradeHook.websocket);
+    return {
+      idleTimeout: 120,
+      ...serveOptions,
+      ...(websocket && { websocket }),
+      fetch: (request: Request, server: Server<unknown>) => this.handle(request, server),
+      error: (error: Error) => {
+        this.emit('clientError', error);
+        return new Response('Internal Server Error', { status: 500 });
+      },
+    };
+  }
+
+  private async handle(request: Request, server: Server<unknown>) {
+    const hook = this.hookFor(request);
+    if (hook) {
+      const handled = await hook.fetch(request, server);
+      // true: the upgrade went through and Bun must get `undefined` back.
+      if (handled === true) return undefined;
+      if (handled) return handled;
+    }
+    // Only requests that arrive while draining close their connection: one already in flight
+    // keeps it, so a request queued behind it on that connection still gets an answer
+    // (the 503 of return503OnClosing), as with Express.
+    const draining = this.closing;
+    const response = await this.fetchHandler(request, server);
+    if (draining) {
+      try {
+        response.headers.set('connection', 'close');
+      } catch {
+        /* immutable headers */
+      }
+    }
+    return response;
+  }
+
+  private failListen(err: Error, callback?: (err?: Error) => void): void {
+    if (this.listenerCount('error') > 0) this.emit('error', err);
+    else if (callback) callback(err);
+    else throw err;
   }
 
   /** Node-compatible: `{ address, family, port }`, a path for unix sockets, or `null` when not listening. */
@@ -240,20 +258,24 @@ export class BunHttpServer extends EventEmitter {
     for (const ws of this.sockets) ws.close(1001, 'Server shutting down');
     if (!force) {
       this.closing = true;
-      const deadline = Date.now() + (this.options.shutdownTimeout ?? 10_000);
-      const hadInFlight = server.pendingRequests > 0;
-      do {
-        while ((server.pendingRequests > 0 || this.sockets.size > 0) && Date.now() < deadline) {
-          await Bun.sleep(5);
-        }
-        // shortcut: Bun has no open-connection count, so the keep-alive connections of in-flight
-        // requests get a 50 ms grace for a request already queued on them (Node keeps them open);
-        // upgrade if Bun.serve exposes its connections.
-        if (hadInFlight && Date.now() < deadline) await Bun.sleep(50);
-      } while (server.pendingRequests > 0 && Date.now() < deadline);
+      await this.awaitDrain(server);
     }
     await server.stop(true);
     this.sockets.clear();
+  }
+
+  private async awaitDrain(server: Server<unknown>): Promise<void> {
+    const deadline = Date.now() + (this.options.shutdownTimeout ?? 10_000);
+    const hadInFlight = server.pendingRequests > 0;
+    do {
+      while ((server.pendingRequests > 0 || this.sockets.size > 0) && Date.now() < deadline) {
+        await Bun.sleep(5);
+      }
+      // shortcut: Bun has no open-connection count, so the keep-alive connections of in-flight
+      // requests get a 50 ms grace for a request already queued on them (Node keeps them open);
+      // upgrade if Bun.serve exposes its connections.
+      if (hadInFlight && Date.now() < deadline) await Bun.sleep(50);
+    } while (server.pendingRequests > 0 && Date.now() < deadline);
   }
 
   /** Destroys in-flight connections (Node's `server.closeAllConnections()`). */
