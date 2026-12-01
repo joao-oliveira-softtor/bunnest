@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import 'reflect-metadata';
 import {
+  Body,
   Controller,
   type INestApplication,
   Module,
@@ -13,12 +14,13 @@ import * as nestExpress from '@nestjs/platform-express';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { Agent, request as httpRequest } from 'node:http';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as bunPlatform from '../src/index.js';
-import { BunAdapter, FileInterceptor, MulterModule } from '../src/index.js';
+import { BunAdapter, FileInterceptor, MulterModule, NoFilesInterceptor } from '../src/index.js';
 import { loadMulter } from '../src/multer/multer/multer.utils.js';
 import { bootstrap } from './helpers.js';
 import { createUploadModule, engineDir, type UploadApi } from './upload.module.js';
@@ -968,6 +970,108 @@ describe('MulterModule.registerAsync', () => {
       );
       expect(await readBody(ok)).toEqual({ size: 2 });
     } finally {
+      await t.close();
+    }
+  });
+});
+
+// Ported from nestjs/nest v12.6.3 integration/file-upload/e2e/fastify.spec.ts (MIT), where the
+// behavior is the same under multer (Express).
+describe('multer fields and handlers that ignore the file', () => {
+  @Controller()
+  class Fields {
+    @Post('fields')
+    @UseInterceptors(NoFilesInterceptor())
+    fields(@Body() body: object) {
+      return { keys: Object.keys(body) };
+    }
+    @Post('ignore-stream')
+    @UseInterceptors(FileInterceptor('upload'))
+    ignore(@UploadedFile() uploaded: { originalname: string }) {
+      return { name: uploaded.originalname };
+    }
+  }
+  @Module({ controllers: [Fields] })
+  class FieldsModule {}
+
+  const payload = Buffer.alloc(4 * 1024 * 1024, 1);
+  const upload = (i: number) => file(payload, `f${i}.bin`, 'application/octet-stream');
+
+  test('field names that would pollute a prototype do not, and are not a 500', async () => {
+    const t = await bootstrap(FieldsModule);
+    try {
+      for (const name of ['constructor', '__proto__[x]', 'a[constructor]']) {
+        const res = await t.fetch(
+          '/fields',
+          form((f) => f.append(name, '1')),
+        );
+        expect(res.status).toBeLessThan(500);
+        expect(({} as Record<string, unknown>).x).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'x')).toBe(false);
+      }
+    } finally {
+      await t.close();
+    }
+  });
+
+  test('responds without cutting off the upload when the handler ignores the stream', async () => {
+    const t = await bootstrap(FieldsModule);
+    try {
+      for (let i = 0; i < 3; i++) {
+        const res = await t.fetch(
+          '/ignore-stream',
+          form((f) => f.append('upload', upload(i))),
+        );
+        expect(res.status).toBe(201);
+        expect(await res.json()).toEqual({ name: `f${i}.bin` });
+      }
+    } finally {
+      await t.close();
+    }
+  });
+
+  test('keeps a kept-alive connection reusable when the handler ignores the stream', async () => {
+    const t = await bootstrap(FieldsModule);
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const sockets = new Set<unknown>();
+    try {
+      for (let i = 0; i < 3; i++) {
+        const boundary = '----nestboundary';
+        const buffer = Buffer.concat([
+          Buffer.from(
+            `--${boundary}\r\nContent-Disposition: form-data; name="upload"; filename="f${i}.bin"\r\n` +
+              'Content-Type: application/octet-stream\r\n\r\n',
+          ),
+          payload,
+          Buffer.from(`\r\n--${boundary}--\r\n`),
+        ]);
+        const res = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+          const req = httpRequest(
+            `${t.url}/ignore-stream`,
+            {
+              method: 'POST',
+              agent,
+              headers: {
+                'content-type': `multipart/form-data; boundary=${boundary}`,
+                'content-length': buffer.length,
+              },
+            },
+            (response) => {
+              let text = '';
+              response.on('data', (chunk) => (text += chunk));
+              response.on('end', () => resolve({ status: response.statusCode!, text }));
+            },
+          );
+          req.on('socket', (socket) => sockets.add(socket));
+          req.on('error', reject);
+          req.end(buffer);
+        });
+        expect(res.status).toBe(201);
+        expect(JSON.parse(res.text)).toEqual({ name: `f${i}.bin` });
+      }
+      expect(sockets.size).toBe(1);
+    } finally {
+      agent.destroy();
       await t.close();
     }
   });
