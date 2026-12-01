@@ -15,7 +15,7 @@ export function parseQuery(search: string): Record<string, string | string[]> {
   if (!search || search === '?') return out;
   const params = new URLSearchParams(search);
   for (const [key, value] of params) {
-    const existing = out[key];
+    const existing = Object.hasOwn(out, key) ? out[key] : undefined;
     if (existing === undefined) out[key] = value;
     else if (Array.isArray(existing)) existing.push(value);
     else out[key] = [existing, value];

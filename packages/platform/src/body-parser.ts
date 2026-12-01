@@ -254,7 +254,7 @@ function decodeForm(bytes: Uint8Array, charset: string, options: BodyParserOptio
     const eq = pair.indexOf('=');
     const key = unescape(eq === -1 ? pair : pair.slice(0, eq));
     const value = eq === -1 ? '' : entities(unescape(pair.slice(eq + 1)));
-    const existing = out[key];
+    const existing = Object.hasOwn(out, key) ? out[key] : undefined;
     if (existing === undefined) out[key] = value;
     else if (Array.isArray(existing)) existing.push(value);
     else out[key] = [existing, value];

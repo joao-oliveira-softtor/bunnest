@@ -243,7 +243,7 @@ export class BunHttpServer extends EventEmitter {
         // shortcut: Bun has no open-connection count, so the keep-alive connections of in-flight
         // requests get a 50 ms grace for a request already queued on them (Node keeps them open);
         // upgrade if Bun.serve exposes its connections.
-        if (hadInFlight) await Bun.sleep(50);
+        if (hadInFlight && Date.now() < deadline) await Bun.sleep(50);
       } while (server.pendingRequests > 0 && Date.now() < deadline);
     }
     await server.stop(true);

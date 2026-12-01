@@ -191,6 +191,14 @@ describe('body charsets', () => {
       expect(await text(form, 'a=%26%239786%3B')).toBe('{"a":"&#9786;"}');
     });
 
+    it('should read keys named like Object.prototype members as plain keys', async () => {
+      t = await useParser('urlencoded', { defaultCharset: 'iso-8859-1' });
+      const body = 'constructor=x&toString=y';
+      const expected = '{"constructor":"x","toString":"y"}';
+      expect(await (await post(form, body)).text()).toBe(expected);
+      expect(await (await post(`${form}; charset=utf-8`, body)).text()).toBe(expected);
+    });
+
     it('should reject a defaultCharset other than utf-8 or iso-8859-1', async () => {
       t = await bootstrap(BodyParsersModule); // only so that afterEach has an app to close
       expect(() => createBodyParser('urlencoded', { defaultCharset: 'utf-16' })).toThrow(
