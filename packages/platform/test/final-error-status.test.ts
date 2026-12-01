@@ -15,6 +15,9 @@ const cases: Record<string, Record<string, unknown>> = {
   'status 200 + statusCode 418': { status: 200, statusCode: 418 },
   'status 700 + statusCode 418': { status: 700, statusCode: 418 },
   'status "404" + statusCode 418': { status: '404', statusCode: 418 },
+  'status 600 + statusCode 418': { status: 600, statusCode: 418 },
+  'status 400 alone': { status: 400 },
+  'status 599 alone': { status: 599 },
   'status 404 alone': { status: 404 },
   'statusCode 418 alone': { statusCode: 418 },
   neither: {},
@@ -56,5 +59,7 @@ test.each(Object.keys(cases))('final error status for %s matches Express', async
 test('the rule itself: 418 only when status is not a 4xx/5xx number', async () => {
   expect(await hit('express', 'status 200 + statusCode 418')).toBe(418);
   expect(await hit('express', 'status 0 + statusCode 418')).toBe(418);
+  expect(await hit('express', 'status 600 + statusCode 418')).toBe(418);
+  expect(await hit('express', 'status 400 alone')).toBe(400);
   expect(await hit('express', 'neither')).toBe(500);
 });
