@@ -47,12 +47,10 @@ export function applyVersionFilter(
 
   if (versioningOptions.type === VersioningType.MEDIA_TYPE) {
     return (req, res, next) => {
-      const accept = req.headers['accept'];
-      const param = accept ? accept.split(';')[1] : undefined;
-      if (isNil(param)) {
+      const headerVersion = getMediaTypeVersion(req.headers['accept'], versioningOptions.key);
+      if (headerVersion === undefined) {
         if (Array.isArray(version) && version.includes(VERSION_NEUTRAL)) return run(req, res, next);
       } else {
-        const headerVersion = param.split(versioningOptions.key)[1];
         if (Array.isArray(version) && version.includes(headerVersion as string))
           return run(req, res, next);
         if (isString(version) && version === headerVersion) return run(req, res, next);
@@ -75,4 +73,42 @@ export function applyVersionFilter(
   }
 
   throw new Error('Unsupported versioning options');
+}
+
+/** Splits a header value at `separator` outside quoted strings (`@nestjs/platform-express` 12.6.3). */
+function splitOutsideQuotes(value: string, separator: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let isQuoted = false;
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index];
+    // A quoted-pair consumes the next character, including an escaped quote.
+    if (isQuoted && character === '\\') index++;
+    else if (character === '"') isQuoted = !isQuoted;
+    else if (character === separator && !isQuoted) {
+      parts.push(value.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(value.slice(start));
+  return parts;
+}
+
+/**
+ * Version carried by an `Accept` header (`2` for `application/json;v=2` with the `v=` key), as Express reads it:
+ * any parameter of any media range, first match wins, quoted values unescaped.
+ */
+function getMediaTypeVersion(accept: string | undefined, key: string): string | undefined {
+  for (const mediaRange of accept === undefined ? [] : splitOutsideQuotes(accept, ',')) {
+    const [, ...parameters] = splitOutsideQuotes(mediaRange, ';');
+    for (const parameter of parameters) {
+      const trimmed = parameter.trim();
+      if (!trimmed.startsWith(key)) continue;
+      const version = trimmed.slice(key.length);
+      if (version.startsWith('"') && version.endsWith('"'))
+        return version.slice(1, -1).replace(/\\([\s\S])/g, '$1');
+      return version;
+    }
+  }
+  return undefined;
 }
