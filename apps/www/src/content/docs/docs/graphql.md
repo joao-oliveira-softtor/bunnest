@@ -33,7 +33,7 @@ import { BunApolloDriver } from '@softtor/bunnest-graphql/apollo';
 GraphQLModule.forRoot<ApolloDriverConfig>({ driver: BunApolloDriver, autoSchemaFile: true });
 ```
 
-There is no root entry: import each driver from its own path, so you only need the packages of the one you use. Minimum versions: `@nestjs/graphql` 14.2.2, `graphql` 16.11, `@nestjs/apollo` 14.2.2, `@apollo/server` 5.5.3, `@graphql-yoga/nestjs` 5.1.1, `graphql-yoga` 6.1.1, NestJS 12, and the same version of `@softtor/bunnest-platform` as this package.
+There is no root entry: import each driver from its own path, so you only need the packages of the one you use. Minimum versions: `@nestjs/graphql` 14.2.2, `graphql` 16.11, `@nestjs/apollo` 14.2.x, `@apollo/server` 5.5.3, `@graphql-yoga/nestjs` 5.1.1, `graphql-yoga` 6.1.1, NestJS 12, and the same version of `@softtor/bunnest-platform` as this package.
 
 ## Behavior
 
