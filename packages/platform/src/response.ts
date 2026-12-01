@@ -198,6 +198,14 @@ export class BunResponse extends Writable {
       });
     }
     this.statusCode = statusCode;
+    if (statusMessage && /[^\t\x20-\x7e\x80-\xff]/.test(statusMessage)) {
+      throw Object.assign(
+        new TypeError(`Invalid character in statusMessage: ${JSON.stringify(statusMessage)}`),
+        {
+          code: 'ERR_INVALID_CHAR',
+        },
+      );
+    }
     if (statusMessage) this.statusMessage = statusMessage;
     if (headers) for (const [name, value] of Object.entries(headers)) this.setHeader(name, value);
     this.headWritten = true;

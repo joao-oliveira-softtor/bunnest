@@ -27,6 +27,16 @@ class HeadController {
     res.statusCode = 99;
     res.end('x');
   }
+
+  @Get('message')
+  message(@Res() res: any) {
+    try {
+      res.writeHead(200, 'OK\r\nX: y');
+      res.end('sent');
+    } catch (err: any) {
+      res.status(200).end(`${err.name} ${err.code}`);
+    }
+  }
 }
 
 @Module({ controllers: [HeadController] })
@@ -52,5 +62,9 @@ describe('writeHead validation', () => {
 
   it('answers 500 when the implicit header carries an invalid status', async () => {
     expect((await t.fetch('/implicit')).status).toBe(500);
+  });
+
+  it('rejects control characters in the status message', async () => {
+    expect(await (await t.fetch('/message')).text()).toBe('TypeError ERR_INVALID_CHAR');
   });
 });
