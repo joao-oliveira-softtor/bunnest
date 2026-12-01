@@ -189,17 +189,22 @@ export function negotiateRedirectType(accept: string | undefined): string | unde
   return best && REDIRECT_TYPES[best.i];
 }
 
+/** Loads an optional package; a missing one fails with `message`, any other error is rethrown. */
+export function loadOptional(pkg: string, message: string, load: (id: string) => any): any {
+  try {
+    return load(pkg);
+  } catch (error: any) {
+    if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
+      throw new Error(message, { cause: error });
+    }
+    throw error;
+  }
+}
+
 /** Loads the optional `qs` package; a missing one fails with the install command. */
 export function loadQs(
   feature: string,
   load: (id: string) => any = createRequire(import.meta.url),
 ): any {
-  try {
-    return load('qs');
-  } catch (error: any) {
-    if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
-      throw new Error(`${feature} needs the "qs" package: bun add qs`, { cause: error });
-    }
-    throw error;
-  }
+  return loadOptional('qs', `${feature} needs the "qs" package: bun add qs`, load);
 }

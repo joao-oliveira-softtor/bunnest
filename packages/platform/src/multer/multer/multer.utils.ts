@@ -17,6 +17,7 @@ import {
 } from './multer.constants.js';
 import type { MulterModuleOptions } from '../interfaces/files-upload-module.interface.js';
 import type { MulterOptions } from '../interfaces/multer-options.interface.js';
+import { loadOptional } from '../../utils.js';
 /**
  * Set on a request whose pipes rejected it, by the router of
  * `@nestjs/core` (see `markRejectedByPipes()` there). Read through the
@@ -387,15 +388,9 @@ function isMulterExceptionCode(code: unknown): code is keyof typeof multerExcept
  * imported, so an app that never uploads files does not need it installed.
  */
 export function loadMulter(load: (id: string) => any = createRequire(import.meta.url)): any {
-  try {
-    return load('multer');
-  } catch (error: any) {
-    if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
-      throw new Error(
-        'The file upload interceptors (FileInterceptor, FilesInterceptor, FileFieldsInterceptor, AnyFilesInterceptor, NoFilesInterceptor) need the optional peer dependency multer: bun add multer',
-        { cause: error },
-      );
-    }
-    throw error;
-  }
+  return loadOptional(
+    'multer',
+    'The file upload interceptors (FileInterceptor, FilesInterceptor, FileFieldsInterceptor, AnyFilesInterceptor, NoFilesInterceptor) need the optional peer dependency multer: bun add multer',
+    load,
+  );
 }
