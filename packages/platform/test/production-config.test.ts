@@ -8,6 +8,7 @@ import {
   VERSION_NEUTRAL,
   VersioningType,
 } from '@nestjs/common';
+import * as net from 'node:net';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { bootstrap, jsonInit, type TestApp } from './helpers.js';
 
@@ -88,10 +89,24 @@ describe('adapter options combined as in a production app', () => {
     expect(under.status).toBe(201);
     expect(under.body.size).toBe(TEN_MIB - 1024);
 
-    const over = await app.fetch(
-      '/card/tokenize',
-      jsonInit('POST', { data: 'x'.repeat(TEN_MIB + 1024) }),
-    );
-    expect(over.status).toBe(413);
+    // Headers only: Bun answers 413 from Content-Length and closes, so a fetch still uploading 10 MiB can reset.
+    const { port } = new URL(app.url);
+    const statusLine = await new Promise<string>((resolve, reject) => {
+      const sock = net.connect(Number(port), '127.0.0.1', () =>
+        sock.write(
+          `POST /card/tokenize HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${TEN_MIB + 1024}\r\nConnection: close\r\n\r\n`,
+        ),
+      );
+      let buf = '';
+      sock.on('data', (c) => {
+        buf += c;
+        if (buf.includes('\r\n')) {
+          sock.destroy();
+          resolve(buf.split('\r\n')[0]);
+        }
+      });
+      sock.on('error', reject);
+    });
+    expect(statusLine).toMatch(/^HTTP\/1\.1 413\b/);
   });
 });

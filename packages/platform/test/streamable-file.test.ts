@@ -84,7 +84,6 @@ class FilesController {
   failsLate() {
     source = new Readable({ read() {} });
     source.push('first');
-    setTimeout(() => source.destroy(new Error('late')), 50);
     return new StreamableFile(source, { type: 'text/plain' });
   }
 
@@ -183,6 +182,7 @@ describe('reply(StreamableFile)', () => {
     const result = await new Promise<{ complete: boolean; body: string }>((resolve) => {
       let body = '';
       const req = http.get(t.url + '/fails-late', (res) => {
+        res.once('data', () => source.destroy(new Error('late')));
         res.on('data', (c) => (body += c));
         res.on('close', () => resolve({ complete: res.complete, body }));
       });
