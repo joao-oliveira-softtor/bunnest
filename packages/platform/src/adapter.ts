@@ -167,12 +167,39 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.trustProxy = compileTrust(trustProxy);
     this.queryParser = querystringParser;
     this.router.use((req: BunRequest, res: BunResponse, next: NextFunction) => {
+      req.app = { locals: this.locals };
       if (this.onResponseHook) {
-        res.on('finish', () => void this.onResponseHook?.(req, res));
+        res.on('finish', async () => {
+          try {
+            await this.onResponseHook?.(req, res);
+          } catch (error) {
+            this.logger.error(error);
+          }
+        });
       }
-      if (this.onRequestHook) void this.onRequestHook(req, res, next);
+      if (this.onRequestHook) this.runRequestHook(req, res, next);
       else next();
     });
+  }
+
+  /** Same contract as ExpressAdapter: only the first completion advances; later errors are logged. */
+  private runRequestHook(req: BunRequest, res: BunResponse, next: NextFunction): void {
+    let completed = false;
+    const doneOnce = (error?: unknown) => {
+      if (completed) {
+        if (error) this.logger.error(error);
+        return;
+      }
+      completed = true;
+      next(error);
+    };
+    const fail = (error: unknown) => doneOnce(error || new Error('Request hook failed'));
+    try {
+      const result = this.onRequestHook!(req, res, doneOnce) as PromiseLike<unknown> | undefined;
+      if (typeof result?.then === 'function') result.then(undefined, fail);
+    } catch (error) {
+      fail(error);
+    }
   }
 
   /** The underlying layer router (also returned by `app.getHttpAdapter().getInstance()`). */

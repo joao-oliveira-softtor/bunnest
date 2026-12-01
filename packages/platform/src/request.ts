@@ -93,6 +93,8 @@ export class BunRequest extends Readable {
   aborted = false;
   complete = false;
   res?: BunResponse;
+  /** The application, as far as Express's `req.app` goes: its `locals` (see `setLocal`). */
+  app?: { locals: Record<string, unknown> };
   /** Set by third-party middleware (sessions, uploads). */
   session?: unknown;
   file?: unknown;
