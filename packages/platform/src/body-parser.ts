@@ -101,7 +101,6 @@ export function createBodyParser(
   options: BodyParserOptions = {},
   load?: (id: string) => any,
 ): RequestHandler {
-  const matches = typeMatcher(options.type ?? DEFAULT_TYPES[kind]);
   const config: ParserConfig = {
     kind,
     options,
@@ -114,6 +113,7 @@ export function createBodyParser(
         ? loadQs("useBodyParser('urlencoded', { extended: true })", load)
         : undefined,
   };
+  const matches = typeMatcher(options.type ?? DEFAULT_TYPES[kind]);
   // Plain function: early exits call next() without creating a promise.
   const parser: RequestHandler = (req, _res, next) => {
     if (req.body !== undefined || !hasBody(req) || req.bodyUsed || !matches(req)) return next();
