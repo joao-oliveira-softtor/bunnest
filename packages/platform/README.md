@@ -53,10 +53,11 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | Exception filters, 404 / 500 shapes identical to Express | ✅ |
 | Errors from middleware (`next(err)`, throw, rejection, http-errors-style, `{ statusCode, message }`) reach filters; 4xx http-errors become `HttpException` with the original error as `cause`, like Express 5 | ✅ |
 | Handler returning an `Error` with status >= 400 is sent as `{ statusCode, message }` | ✅ |
-| Nest middleware (`MiddlewareConsumer`, `forRoutes`, `exclude`, method-scoped), `app.use()`, `next(err)` | ✅ |
+| Nest middleware (`MiddlewareConsumer`, `forRoutes`, `exclude`, method-scoped), `app.use()` (also with an array of paths), `next(err)` | ✅ |
 | Global prefix with `exclude`; URI / header / media-type / custom versioning | ✅ |
 | CORS (`app.enableCors`), with headers on middleware errors and ended responses, preflight before middleware, dynamic options delegate | ✅ |
 | `@Redirect`, `@Header`, `@HttpCode`, `res.cookie()` / `clearCookie()`, `setCookie` | ✅ |
+| `res.redirect()` / `@Redirect` answer plain text or HTML by `Accept` with `Vary: Accept`, and an empty body with no `Content-Type` when neither is acceptable, as Express' `res.format` | ✅ |
 | `@Cookies()` / `@SignedCookies()` with `cookies: { secret }` (rotated secrets), `setCookie()` / `clearCookie()` | ✅ |
 | Server-Sent Events with disconnect detection, and `Observable` responses, as in the official Nest suite | ✅ |
 | `StreamableFile`, manual `res.write()` streaming | ✅ |
@@ -67,14 +68,17 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | A header value Node rejects (for example `'€'`) answers 500 | ✅ |
 | Backpressure: a streamed response stops pulling its source while the client does not read | ✅ |
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
-| `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)`, `app.enable()` / `app.disable()` | ✅ |
+| `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)` (the engine reads the directory from `settings.views`), `app.enable()` / `app.disable()` | ✅ |
+| A view falls back to `<view>/index.<ext>`, also when named with its extension | ✅ |
+| `req.app.locals`, and `setOnRequestHook()` / `setOnResponseHook()` with Express semantics | ✅ |
 | `httpsOptions` (Bun TLS options only, see [Differences](https://joao-oliveira-softtor.github.io/bunnest/docs/differences-from-express/)), `forceCloseConnections`, `return503OnClosing`, graceful shutdown (503 also for a request queued on a keep-alive connection) | ✅ |
 | HTTP/2 via `serve: { http2: true }` (Bun's experimental option: cleartext prior knowledge and TLS ALPN; HTTP/1.1 still served on the same port; tested on Bun 1.4.5) | ⚠️ experimental |
 | Unix socket listen | ✅ |
 | App type inferred: `NestFactory.create(AppModule, new BunAdapter())` returns `NestBunApplication` | ✅ |
-| `app.getUrl()` (loopback without a host, `0.0.0.0` → `127.0.0.1`, `https://`) and `listen()` rejecting `EADDRINUSE` / `EADDRNOTAVAIL` | ✅ |
+| `app.getUrl()` (loopback without a host, `0.0.0.0` → `127.0.0.1`, `https://`) and `listen()` rejecting `EADDRINUSE` / `EADDRNOTAVAIL` / `ERR_SOCKET_BAD_PORT` | ✅ |
 | Security hooks (`useSecurityHeaders`, `enableCsrfProtection`) | ✅ via `AbstractHttpAdapter` |
 | `trustProxy` (`req.ip`, `req.ips`, `req.protocol`, `req.host` via `X-Forwarded-*`) | ✅ |
+| `req.hostname` with IPv6 hosts (`[::1]:3000` → `[::1]`) | ✅ |
 | `trustProxy` as a hop count, list, CIDR or `(addr, hop) => boolean` (`1`, `'loopback'`, `['10.0.0.0/8']`), as Express' `trust proxy` | ✅ |
 | `maxParamLength` (longer route parameters do not match; `414` if nothing else serves the request) | ✅ |
 | `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
