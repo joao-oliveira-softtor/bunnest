@@ -58,6 +58,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly routerMethodFactory = new RouterMethodFactory();
   private readonly registeredPrefixes = new Set<string>();
   private readonly views = new ViewRenderer();
+  readonly locals: Record<string, unknown> = {};
   private readonly adapterOptions: BunAdapterOptions;
   private parsersRegistered = false;
   private isShuttingDown = false;
@@ -96,7 +97,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     const req = new BunRequest(request, { server, trustProxy: this.adapterOptions.trustProxy });
     const res = new BunResponse(req);
     req.res = res;
-    if (this.views.configured) res.viewRenderer = (view, data) => this.views.render(view, data);
+    if (this.views.configured) res.viewRenderer = (view, data) => this.renderView(res, view, data);
     return this.router.handle(req, res);
   };
 
@@ -213,9 +214,19 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   override render(response: BunResponse, view: string, options: object): Promise<void> {
-    return this.views.render(view, options ?? {}).then((html) => {
+    return this.renderView(response, view, options ?? {}).then((html) => {
       response.type('html').send(html);
     });
+  }
+
+  /** Express order: app locals, then res.locals, then the render data. */
+  private renderView(res: BunResponse, view: string, data: object): Promise<string> {
+    return this.views.render(view, { ...this.locals, ...res.locals, ...data });
+  }
+
+  setLocal(key: string, value: unknown): this {
+    this.locals[key] = value;
+    return this;
   }
 
   override redirect(response: BunResponse, statusCode: number, url: string): void {

@@ -16,6 +16,8 @@ export interface NestBunApplication extends INestApplication {
   useStaticAssets(path: string, options?: StaticOptions): this;
   setBaseViewsDir(path: string | string[]): this;
   setViewEngine(engine: ViewEngineOption): this;
+  /** Variable available to every rendered view (`app.locals` in Express). */
+  setLocal(key: string, value: any): this;
   /** Register an extra body parser; `rawBody` is taken from the application options. */
   useBodyParser(type: ParserType, options?: BodyParserOptions): this;
 }
