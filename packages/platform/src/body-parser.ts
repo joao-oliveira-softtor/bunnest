@@ -44,19 +44,25 @@ const DEFAULT_TYPES: Record<ParserType, string[]> = {
 
 const DEFAULT_LIMIT = 100 * 1024;
 
-export function createBodyParser(
-  kind: ParserType,
-  options: BodyParserOptions = {},
-  load?: (id: string) => any,
-): RequestHandler {
-  const limit = parseBytes(options.limit, DEFAULT_LIMIT);
-  const matches = typeMatcher(options.type ?? DEFAULT_TYPES[kind]);
-  const strict = options.strict ?? true;
-  const defaultCharset =
-    kind === 'json' ? 'utf-8' : (options.defaultCharset?.toLowerCase() ?? 'utf-8');
-  if (kind === 'urlencoded' && !isFormCharset(defaultCharset)) {
+interface ParserConfig {
+  kind: ParserType;
+  options: BodyParserOptions;
+  limit: number;
+  strict: boolean;
+  defaultCharset: string;
+  parameterLimit: number;
+  qs: any;
+}
+
+function defaultCharsetOf(kind: ParserType, options: BodyParserOptions): string {
+  const charset = kind === 'json' ? 'utf-8' : (options.defaultCharset?.toLowerCase() ?? 'utf-8');
+  if (kind === 'urlencoded' && !isFormCharset(charset)) {
     throw new TypeError('option defaultCharset must be either utf-8 or iso-8859-1');
   }
+  return charset;
+}
+
+function parameterLimitOf(kind: ParserType, options: BodyParserOptions): number {
   let parameterLimit = PARAMETER_LIMIT;
   if (kind === 'urlencoded' && options.parameterLimit !== undefined) {
     parameterLimit = options.parameterLimit;
@@ -65,34 +71,53 @@ export function createBodyParser(
       throw new TypeError('option parameterLimit must be a positive number');
     if (isFinite(parameterLimit)) parameterLimit |= 0;
   }
+  return parameterLimit;
+}
 
-  const qs =
-    kind === 'urlencoded' && options.extended
-      ? loadQs("useBodyParser('urlencoded', { extended: true })", load)
-      : undefined;
+/** Rejected before the body is read, as body-parser does. */
+function checkCharset(kind: ParserType, charset: string): void {
+  const bad =
+    kind === 'json'
+      ? !charset.startsWith('utf-')
+      : kind === 'urlencoded' && !isFormCharset(charset);
+  if (bad) throw unsupportedCharset(charset);
+}
 
-  const read: RequestHandler = async (req, _res, next) => {
-    try {
-      const charset = charsetOf(req.headers['content-type']) || defaultCharset;
-      // Rejected before the body is read, as body-parser does
-      if (
-        kind === 'json'
-          ? !charset.startsWith('utf-')
-          : kind === 'urlencoded' && !isFormCharset(charset)
-      )
-        throw unsupportedCharset(charset);
-      const bytes = await readBody(req, limit);
-      if (options.rawBody) req.rawBody = Buffer.from(bytes);
-      req.body = decode(kind, bytes, charset, strict, options, parameterLimit, qs);
-      next();
-    } catch (error) {
-      next(error);
-    }
+async function parseRequest(c: ParserConfig, req: BunRequest, next: (err?: any) => void) {
+  try {
+    const charset = charsetOf(req.headers['content-type']) || c.defaultCharset;
+    checkCharset(c.kind, charset);
+    const bytes = await readBody(req, c.limit);
+    if (c.options.rawBody) req.rawBody = Buffer.from(bytes);
+    req.body = decode(c.kind, bytes, charset, c.strict, c.options, c.parameterLimit, c.qs);
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+export function createBodyParser(
+  kind: ParserType,
+  options: BodyParserOptions = {},
+  load?: (id: string) => any,
+): RequestHandler {
+  const matches = typeMatcher(options.type ?? DEFAULT_TYPES[kind]);
+  const config: ParserConfig = {
+    kind,
+    options,
+    limit: parseBytes(options.limit, DEFAULT_LIMIT),
+    strict: options.strict ?? true,
+    defaultCharset: defaultCharsetOf(kind, options),
+    parameterLimit: parameterLimitOf(kind, options),
+    qs:
+      kind === 'urlencoded' && options.extended
+        ? loadQs("useBodyParser('urlencoded', { extended: true })", load)
+        : undefined,
   };
   // Plain function: early exits call next() without creating a promise.
-  const parser: RequestHandler = (req, res, next) => {
+  const parser: RequestHandler = (req, _res, next) => {
     if (req.body !== undefined || !hasBody(req) || req.bodyUsed || !matches(req)) return next();
-    return read(req, res, next);
+    return parseRequest(config, req, next);
   };
   Object.defineProperty(parser, 'name', { value: `${kind}Parser` });
   return parser;
@@ -117,6 +142,10 @@ const latin1 = (bytes: Uint8Array) =>
 function utf16Encoding(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
+  return likelierUtf16Order(bytes);
+}
+
+function likelierUtf16Order(bytes: Uint8Array): string {
   let le = 0;
   let be = 0;
   for (let i = 0; i < Math.min(bytes.length - 1, 200); i += 2) {
@@ -252,6 +281,51 @@ const ISO_SENTINEL = 'utf8=%26%2310003%3B';
 
 const PARAMETER_LIMIT = 1000;
 
+function checkParameterCount(bytes: Uint8Array, parameterLimit: number): void {
+  // As body-parser: count '&' (0x26) before parsing, so the sentinel pair counts too
+  let count = 1;
+  for (let at = bytes.indexOf(0x26); at !== -1; at = bytes.indexOf(0x26, at + 1)) {
+    if (++count > parameterLimit)
+      throw new HttpError(413, 'too many parameters', 'parameters.too.many');
+  }
+}
+
+/** Finds the `utf8=` pair: the charset it names (else `charset`) and the text without it. */
+function takeSentinel(text: string, charset: string): [string, string] {
+  const pairs = text.split('&');
+  const at = pairs.findIndex((pair) => pair.startsWith('utf8='));
+  if (at === -1) return [text, charset];
+  if (pairs[at] === UTF8_SENTINEL) charset = 'utf-8';
+  else if (pairs[at] === ISO_SENTINEL) charset = 'iso-8859-1';
+  pairs.splice(at, 1);
+  return [pairs.join('&'), charset];
+}
+
+const unescapeLatin1 = (part: string) =>
+  part
+    .replace(/\+/g, ' ')
+    .replace(/%[0-9a-f]{2}/gi, (hex) => String.fromCharCode(parseInt(hex.slice(1), 16)));
+
+// As qs: entities only in values
+const numericEntities = (value: string) =>
+  value.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+
+function parseLatin1Form(text: string, entities: boolean | undefined) {
+  const out: Record<string, string | string[]> = {};
+  for (const pair of text.split('&')) {
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    const key = unescapeLatin1(eq === -1 ? pair : pair.slice(0, eq));
+    let value = eq === -1 ? '' : unescapeLatin1(pair.slice(eq + 1));
+    if (eq !== -1 && entities) value = numericEntities(value);
+    const existing = Object.hasOwn(out, key) ? out[key] : undefined;
+    if (existing === undefined) out[key] = value;
+    else if (Array.isArray(existing)) existing.push(value);
+    else out[key] = [existing, value];
+  }
+  return out;
+}
+
 function decodeForm(
   bytes: Uint8Array,
   charset: string,
@@ -259,49 +333,15 @@ function decodeForm(
   parameterLimit: number,
   qs?: any,
 ): unknown {
-  // As body-parser: count '&' (0x26) before parsing, so the sentinel pair counts too
-  let count = 1;
-  for (let at = bytes.indexOf(0x26); at !== -1; at = bytes.indexOf(0x26, at + 1)) {
-    if (++count > parameterLimit)
-      throw new HttpError(413, 'too many parameters', 'parameters.too.many');
-  }
+  checkParameterCount(bytes, parameterLimit);
   if (qs) return nestForm(qs, bytes, charset, options, parameterLimit);
   if (!options.charsetSentinel && charset === 'utf-8')
     return parseQuery(decodeText(bytes, charset));
   // The sentinel is ASCII, so it is found in the bytes read as latin1 whatever the charset
   let text = latin1(bytes);
-  if (options.charsetSentinel) {
-    const pairs = text.split('&');
-    const at = pairs.findIndex((pair) => pair.startsWith('utf8='));
-    if (at !== -1) {
-      if (pairs[at] === UTF8_SENTINEL) charset = 'utf-8';
-      else if (pairs[at] === ISO_SENTINEL) charset = 'iso-8859-1';
-      pairs.splice(at, 1);
-      text = pairs.join('&');
-    }
-  }
+  if (options.charsetSentinel) [text, charset] = takeSentinel(text, charset);
   if (charset === 'utf-8') return parseQuery(decodeText(Buffer.from(text, 'latin1'), charset));
-  const out: Record<string, string | string[]> = {};
-  const unescape = (part: string) =>
-    part
-      .replace(/\+/g, ' ')
-      .replace(/%[0-9a-f]{2}/gi, (hex) => String.fromCharCode(parseInt(hex.slice(1), 16)));
-  // As qs: entities only in values
-  const entities = (value: string) =>
-    options.interpretNumericEntities
-      ? value.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-      : value;
-  for (const pair of text.split('&')) {
-    if (!pair) continue;
-    const eq = pair.indexOf('=');
-    const key = unescape(eq === -1 ? pair : pair.slice(0, eq));
-    const value = eq === -1 ? '' : entities(unescape(pair.slice(eq + 1)));
-    const existing = Object.hasOwn(out, key) ? out[key] : undefined;
-    if (existing === undefined) out[key] = value;
-    else if (Array.isArray(existing)) existing.push(value);
-    else out[key] = [existing, value];
-  }
-  return out;
+  return parseLatin1Form(text, options.interpretNumericEntities);
 }
 
 /** body-parser's extended mode: `qs` with the same options, depth 32 and a 400 past it. */
