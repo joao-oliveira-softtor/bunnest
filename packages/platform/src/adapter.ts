@@ -111,6 +111,15 @@ export class BunAdapter extends AbstractHttpAdapter<
         `Invalid querystringParser: ${String(querystringParser)} (expected a function)`,
       );
     }
+    // A hop count (Express) would otherwise be truthy and trust every hop.
+    if (
+      !['undefined', 'boolean', 'string', 'function'].includes(typeof trustProxy) &&
+      !Array.isArray(trustProxy)
+    ) {
+      throw new TypeError(
+        `Invalid trustProxy: ${String(trustProxy)} (expected a boolean, a string, an array or a function)`,
+      );
+    }
     this.trustProxy =
       typeof trustProxy === 'string' || Array.isArray(trustProxy)
         ? proxyAddr.compile(

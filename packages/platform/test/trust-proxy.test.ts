@@ -1,5 +1,6 @@
 import { Controller, Get, Module, Req } from '@nestjs/common';
 import { afterEach, describe, expect, test } from 'bun:test';
+import { BunAdapter } from '../src/index.js';
 import { bootstrap, type TestApp } from './helpers.js';
 
 type Echo = { ip?: string; ips: string[]; protocol: string; host: string };
@@ -122,5 +123,11 @@ describe('trustProxy', () => {
     const body = (await res.json()) as Echo;
     expect(body.ip).toBeUndefined();
     expect(body.protocol).toBe('http');
+  });
+
+  test('recusa uma contagem de saltos em vez de confiar em todos', () => {
+    expect(() => new BunAdapter({ trustProxy: 1 as never })).toThrow(
+      'Invalid trustProxy: 1 (expected a boolean, a string, an array or a function)',
+    );
   });
 });
