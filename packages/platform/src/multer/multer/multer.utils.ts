@@ -391,9 +391,10 @@ export function loadMulter(load: (id: string) => any = createRequire(import.meta
     return load('multer');
   } catch (error: any) {
     if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
-      throw new Error('FileInterceptor needs the "multer" package: bun add multer', {
-        cause: error,
-      });
+      throw new Error(
+        'The file upload interceptors (FileInterceptor, FilesInterceptor, FileFieldsInterceptor, AnyFilesInterceptor, NoFilesInterceptor) need the optional peer dependency multer: bun add multer',
+        { cause: error },
+      );
     }
     throw error;
   }

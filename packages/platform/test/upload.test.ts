@@ -47,6 +47,13 @@ describe('loading', () => {
     expect(() => loadMulter(load)).toThrow('bun add multer');
   });
 
+  test('the missing-multer error names every upload interceptor', () => {
+    const load = () => {
+      throw Object.assign(new Error('x'), { code: 'MODULE_NOT_FOUND' });
+    };
+    expect(() => loadMulter(load)).toThrow('FilesInterceptor');
+  });
+
   test('another load error is passed on', () => {
     const load = () => {
       throw new Error('boom');
