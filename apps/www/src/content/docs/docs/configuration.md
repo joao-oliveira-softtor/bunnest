@@ -27,6 +27,17 @@ new BunAdapter({
 | `bodyLimit` | `'100kb'` | Size limit for the built-in JSON and urlencoded parsers, matching Express. Bodies over the limit get a `413`. |
 | `serve` | | Options forwarded to `Bun.serve()`, below. |
 
+## Express settings (`app.set`)
+
+`app.set(key, value)` honors these Express settings; set them before `app.listen()`. `app.enable(key)` and `app.disable(key)` work too, and `app.set(key)` reads the value back. Other keys are stored and log a warning.
+
+| Key | Values |
+| --- | --- |
+| `trust proxy` | the same as the `trustProxy` option: `true`, a hop count, a list or CIDRs, `'loopback'`, or `(addr, hop) => boolean` |
+| `query parser` | `'simple'` or `true` (default), `'extended'` (needs `bun add qs`), `false` (empty `req.query`) or `(str) => object` |
+
+`app.set` overrides the matching adapter option.
+
 ## `serve` options
 
 | Option | Default | What it does |

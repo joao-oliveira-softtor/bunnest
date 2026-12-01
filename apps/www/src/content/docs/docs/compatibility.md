@@ -31,6 +31,8 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | `trustProxy` as a hop count, list, CIDR or `(addr, hop) => boolean` (`1`, `'loopback'`, `['10.0.0.0/8']`), as Express' `trust proxy` | ✅ |
 | `maxParamLength` (longer route parameters do not match; `414` if nothing else serves the request) | ✅ |
 | `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
+| `app.set('trust proxy', value)`, `enable` / `disable`, as the `trustProxy` option | ✅ |
+| `app.set('query parser', 'simple' \| 'extended' \| false \| fn)` (`'extended'` needs `qs`) | ✅ |
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](../websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](../websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
