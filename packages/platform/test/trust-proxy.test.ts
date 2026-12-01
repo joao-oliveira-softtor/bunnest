@@ -125,9 +125,46 @@ describe('trustProxy', () => {
     expect(body.protocol).toBe('http');
   });
 
-  test('recusa uma contagem de saltos em vez de confiar em todos', () => {
-    expect(() => new BunAdapter({ trustProxy: 1 as never })).toThrow(
-      'Invalid trustProxy: 1 (expected a boolean, a string, an array or a function)',
+  const forged = {
+    ...forwarded,
+    'x-forwarded-for': '198.51.100.9, 203.0.113.7, 10.0.0.1',
+  };
+
+  test.each([
+    [1, '10.0.0.1', ['10.0.0.1']],
+    [2, '203.0.113.7', ['203.0.113.7', '10.0.0.1']],
+  ])(
+    'com uma contagem de %i saltos, como o Express, o cliente não passa do salto permitido',
+    async (trustProxy, ip, ips) => {
+      app = await bootstrap(IpModule, { adapter: { trustProxy } });
+      const res = await app.json<Echo>('/ip', { headers: forged });
+      expect(res.body.ip).toBe(ip);
+      expect(res.body.ips).toEqual(ips);
+      expect(res.body.protocol).toBe('https');
+      expect(res.body.host).toBe('api.example.com');
+    },
+  );
+
+  test('com contagem 0, não confia em ninguém', async () => {
+    app = await bootstrap(IpModule, { adapter: { trustProxy: 0 } });
+    const res = await app.json<Echo>('/ip', { headers: forged });
+    expect(res.body.ip).toMatch(/127\.0\.0\.1|::1/);
+    expect(res.body.ips).toEqual([]);
+    expect(res.body.protocol).toBe('http');
+    expect(res.body.host).toBe(new URL(app.url).host);
+  });
+
+  test('com contagem e sem servidor (adapter.fetch), o socket ausente conta como o 1º salto', async () => {
+    app = await bootstrap(IpModule, { adapter: { trustProxy: 1 } });
+    const res = await app.adapter.fetch(new Request('http://localhost/ip', { headers: forged }));
+    const body = (await res.json()) as Echo;
+    expect(body.ip).toBe('10.0.0.1');
+    expect(body.protocol).toBe('https');
+  });
+
+  test('recusa um valor que não é booleano, número, string, array nem função', () => {
+    expect(() => new BunAdapter({ trustProxy: {} as never })).toThrow(
+      'Invalid trustProxy: [object Object] (expected a boolean, a number, a string, an array or a function)',
     );
   });
 });

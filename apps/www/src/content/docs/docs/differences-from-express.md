@@ -9,10 +9,6 @@ The adapter matches Express wherever a test might notice: default content types,
 
 `?tag=a&tag=b` → `{ tag: ['a', 'b'] }`. Nested syntax like `?filter[name]=x` stays as a literal key. This is what Express 5 does by default too, but the Nest Express adapter turns on the extended `qs` parser. If you need nesting, set the `querystringParser` adapter option (`(str) => qs.parse(str)`), or parse `req.query` with `qs` in a pipe.
 
-## `trustProxy` takes no hop count
-
-Express' `trust proxy` accepts a number (`1`: trust the nearest hop). `trustProxy` takes `true`, a list of addresses, CIDRs or `loopback`/`linklocal`/`uniquelocal`, or a function, and throws on a number, as `@nestjs/platform-node` and Fastify do not count hops either: a client can add its own `X-Forwarded-For` entries, so name the proxies instead (`trustProxy: 'loopback'`, or your load balancer's subnet).
-
 ## `Buffer` return values are sent as bytes
 
 ```ts

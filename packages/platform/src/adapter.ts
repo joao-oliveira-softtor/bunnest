@@ -34,10 +34,10 @@ export interface BunAdapterOptions {
   serve?: BunServeOptions;
   /**
    * Trust `X-Forwarded-*` headers for `req.ip`, `req.ips`, `req.hostname`, `req.protocol`. Default `false`.
-   * Besides `true`, takes what Express' `trust proxy` takes except a hop count: a comma-separated
-   * string or an array of IPs, CIDRs and `loopback`/`linklocal`/`uniquelocal`, or a `(addr, hop) => boolean`.
+   * Takes what Express' `trust proxy` takes: `true`, a hop count, a comma-separated string or an array of
+   * IPs, CIDRs and `loopback`/`linklocal`/`uniquelocal`, or a `(addr, hop) => boolean`.
    */
-  trustProxy?: boolean | string | string[] | ((addr: string, hop: number) => boolean);
+  trustProxy?: boolean | number | string | string[] | ((addr: string, hop: number) => boolean);
   /**
    * Longest value a string route parameter may have (after decoding). A route whose parameter is longer
    * does not match; if nothing else serves the request it is answered with 414. Default: no limit, as Express.
@@ -111,23 +111,25 @@ export class BunAdapter extends AbstractHttpAdapter<
         `Invalid querystringParser: ${String(querystringParser)} (expected a function)`,
       );
     }
-    // A hop count (Express) would otherwise be truthy and trust every hop.
     if (
-      !['undefined', 'boolean', 'string', 'function'].includes(typeof trustProxy) &&
+      !['undefined', 'boolean', 'number', 'string', 'function'].includes(typeof trustProxy) &&
       !Array.isArray(trustProxy)
     ) {
       throw new TypeError(
-        `Invalid trustProxy: ${String(trustProxy)} (expected a boolean, a string, an array or a function)`,
+        `Invalid trustProxy: ${String(trustProxy)} (expected a boolean, a number, a string, an array or a function)`,
       );
     }
+    // Same compilation as Express' "trust proxy": a number trusts that many hops from the socket.
     this.trustProxy =
-      typeof trustProxy === 'string' || Array.isArray(trustProxy)
-        ? proxyAddr.compile(
-            typeof trustProxy === 'string'
-              ? trustProxy.split(',').map((s) => s.trim())
-              : trustProxy,
-          )
-        : (trustProxy ?? false);
+      typeof trustProxy === 'number'
+        ? (_addr: string, hop: number) => hop < trustProxy
+        : typeof trustProxy === 'string' || Array.isArray(trustProxy)
+          ? proxyAddr.compile(
+              typeof trustProxy === 'string'
+                ? trustProxy.split(',').map((s) => s.trim())
+                : trustProxy,
+            )
+          : (trustProxy ?? false);
     this.router.use((req: BunRequest, res: BunResponse, next: NextFunction) => {
       if (this.onResponseHook) {
         res.on('finish', () => void this.onResponseHook?.(req, res));

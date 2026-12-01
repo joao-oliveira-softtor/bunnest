@@ -170,8 +170,8 @@ export class BunRequest extends Readable {
   private get trustsForwarded(): boolean {
     const trust = this.trustProxy;
     if (typeof trust !== 'function') return trust;
-    const peer = this.remote?.address;
-    return peer !== undefined && trust(peer, 0);
+    // As Express: the socket address, `undefined` without a socket (adapter.fetch).
+    return trust(this.remote?.address as string, 0);
   }
 
   get protocol(): 'http' | 'https' {

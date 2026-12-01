@@ -28,7 +28,7 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | App type inferred: `NestFactory.create(AppModule, new BunAdapter())` returns `NestBunApplication` | ✅ |
 | Security hooks (`useSecurityHeaders`, `enableCsrfProtection`) | ✅ via `AbstractHttpAdapter` |
 | `trustProxy` (`req.ip`, `req.ips`, `req.protocol`, `req.host` via `X-Forwarded-*`) | ✅ |
-| `trustProxy` as a list, CIDR or `(addr, hop) => boolean` (`'loopback'`, `['10.0.0.0/8']`; not a hop count) | ✅ |
+| `trustProxy` as a hop count, list, CIDR or `(addr, hop) => boolean` (`1`, `'loopback'`, `['10.0.0.0/8']`), as Express' `trust proxy` | ✅ |
 | `maxParamLength` (longer route parameters do not match; `414` if nothing else serves the request) | ✅ |
 | `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |

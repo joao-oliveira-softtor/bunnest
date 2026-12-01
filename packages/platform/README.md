@@ -62,7 +62,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | App type inferred: `NestFactory.create(AppModule, new BunAdapter())` returns `NestBunApplication` | ✅ |
 | Security hooks (`useSecurityHeaders`, `enableCsrfProtection`) | ✅ via `AbstractHttpAdapter` |
 | `trustProxy` (`req.ip`, `req.ips`, `req.protocol`, `req.host` via `X-Forwarded-*`) | ✅ |
-| `trustProxy` as a list, CIDR or `(addr, hop) => boolean` (`'loopback'`, `['10.0.0.0/8']`; not a hop count) | ✅ |
+| `trustProxy` as a hop count, list, CIDR or `(addr, hop) => boolean` (`1`, `'loopback'`, `['10.0.0.0/8']`), as Express' `trust proxy` | ✅ |
 | `maxParamLength` (longer route parameters do not match; `414` if nothing else serves the request) | ✅ |
 | `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
@@ -93,7 +93,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 
 ```ts
 new BunAdapter({
-  trustProxy: true,          // honor X-Forwarded-For / -Proto / -Host; or 'loopback', a CIDR list, a function
+  trustProxy: true,          // honor X-Forwarded-For / -Proto / -Host; or a hop count, 'loopback', a CIDR list, a function
   maxParamLength: 100,       // longer route params don't match (414); default: no limit
   querystringParser: (s) => qs.parse(s), // default: flat, like Express 5
   bodyLimit: '1mb',          // default 100kb, same as Express
