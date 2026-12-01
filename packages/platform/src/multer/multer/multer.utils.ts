@@ -1,8 +1,15 @@
 import {
   BadRequestException,
   HttpException,
+  Inject,
+  mixin,
+  Optional,
   PayloadTooLargeException,
   UnsupportedMediaTypeException,
+  type CallHandler,
+  type ExecutionContext,
+  type NestInterceptor,
+  type Type,
 } from '@nestjs/common';
 import { isFunction, isNil, isPlainObject } from '@nestjs/common/internal';
 import * as coreInternal from '@nestjs/core/internal';
@@ -15,6 +22,7 @@ import {
   multerExceptions,
   busboyExceptions,
 } from './multer.constants.js';
+import { MULTER_MODULE_OPTIONS } from '../files.constants.js';
 import type { MulterModuleOptions } from '../interfaces/files-upload-module.interface.js';
 import type { MulterOptions } from '../interfaces/multer-options.interface.js';
 import { loadOptional } from '../../utils.js';
@@ -393,4 +401,32 @@ export function loadMulter(load: (id: string) => any = createRequire(import.meta
     'The file upload interceptors (FileInterceptor, FilesInterceptor, FileFieldsInterceptor, AnyFilesInterceptor, NoFilesInterceptor) need the optional peer dependency multer: bun add multer',
     load,
   );
+}
+
+/**
+ * Builds an upload interceptor class: `pick` chooses the multer middleware
+ * (`single()`, `array()`, ...). Each call returns a new class, as Nest tells
+ * interceptors apart by class.
+ */
+export function createUploadInterceptor(
+  localOptions: MulterOptions | undefined,
+  pick: (multer: any) => MulterMiddleware,
+): Type<NestInterceptor> {
+  class MixinInterceptor implements NestInterceptor {
+    protected multer: any;
+
+    constructor(@Optional() @Inject(MULTER_MODULE_OPTIONS) options: MulterModuleOptions = {}) {
+      this.multer = loadMulter()(applyDefaultLimits(mergeMulterOptions(options, localOptions)));
+    }
+
+    async intercept(context: ExecutionContext, next: CallHandler) {
+      const ctx = context.switchToHttp();
+      await runMulter(pick(this.multer), ctx.getRequest(), ctx.getResponse());
+      await rejectPrototypePoisoning(this.multer.storage, ctx.getRequest());
+      return next
+        .handle()
+        .pipe(removeFilesOnPipeRejection(this.multer.storage, ctx.getRequest(), ctx.getResponse()));
+    }
+  }
+  return mixin(MixinInterceptor);
 }
