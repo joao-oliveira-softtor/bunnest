@@ -105,6 +105,18 @@ export class BunResponse extends Writable {
     return this.committed;
   }
 
+  private headWritten = false;
+
+  /** Node holds the header block or `null`; express-session and on-headers only test truthiness. */
+  get _header(): boolean {
+    return this.headWritten || this.committed;
+  }
+
+  /** Goes through `this.writeHead` so a wrapper installed by on-headers sees it. */
+  _implicitHeader(): void {
+    this.writeHead(this.statusCode);
+  }
+
   /** Node's deprecated alias, still read by some middleware. */
   get finished(): boolean {
     return this.writableFinished;
@@ -171,7 +183,9 @@ export class BunResponse extends Writable {
     this.statusCode = statusCode;
     if (statusMessage) this.statusMessage = statusMessage;
     if (headers) for (const [name, value] of Object.entries(headers)) this.setHeader(name, value);
-    this.flushHeaders();
+    this.headWritten = true;
+    // inside a whole-body `end()` the commit waits for `_final`, which knows the Content-Length
+    if (this.mode !== 'buffered') this.flushHeaders();
     return this;
   }
 
@@ -203,12 +217,18 @@ export class BunResponse extends Writable {
   // ---- Writable internals -----------------------------------------------------
 
   override write(chunk: any, encoding?: any, cb?: any): boolean {
-    if (this.mode === 'idle') this.flushHeaders();
+    if (this.mode === 'idle') {
+      if (this.headWritten) this.flushHeaders();
+      else this._implicitHeader();
+    }
     return super.write(chunk, encoding, cb);
   }
 
   override end(chunk?: any, encoding?: any, cb?: any): this {
-    if (this.mode === 'idle') this.mode = 'buffered';
+    if (this.mode === 'idle') {
+      this.mode = 'buffered';
+      if (!this.headWritten) this.writeHead(this.statusCode); // lets on-headers listeners run before commit
+    }
     return super.end(chunk, encoding, cb);
   }
 

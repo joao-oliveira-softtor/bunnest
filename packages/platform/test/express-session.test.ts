@@ -30,10 +30,6 @@ class AuthController {
 @Module({ controllers: [AuthController] })
 class AuthModule {}
 
-// Adapter gap: BunResponse has no `_header` / `_implicitHeader()`, and the buffered `end()` path never
-// calls `writeHead()`. express-session's `res.end` wrapper throws `res._implicitHeader is not a function`
-// (500) and on-headers never fires, so no Set-Cookie. The cookie cases stay as todo until that lands;
-// their bodies are the spec.
 describe('express-session', () => {
   let t: TestApp;
   beforeAll(async () => {
@@ -44,25 +40,19 @@ describe('express-session', () => {
   });
   afterAll(() => t.close());
 
-  it.todo(
-    'login stores the session and sets the connect.sid cookie (needs res._implicitHeader / writeHead on the buffered path)',
-    async () => {
-      const res = await t.fetch('/login', { method: 'POST' });
-      expect(res.status).toBe(201);
-      expect(res.headers.get('set-cookie')).toStartWith('connect.sid=');
-    },
-  );
+  it('login stores the session and sets the connect.sid cookie', async () => {
+    const res = await t.fetch('/login', { method: 'POST' });
+    expect(res.status).toBe(201);
+    expect(res.headers.get('set-cookie')).toStartWith('connect.sid=');
+  });
 
-  it.todo(
-    'restores the session from the cookie (needs res._implicitHeader / writeHead on the buffered path)',
-    async () => {
-      const login = await t.fetch('/login', { method: 'POST' });
-      const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
-      const res = await t.json('/me', { headers: { cookie } });
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual({ user: 'ana' });
-    },
-  );
+  it('restores the session from the cookie', async () => {
+    const login = await t.fetch('/login', { method: 'POST' });
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    const res = await t.json('/me', { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ user: 'ana' });
+  });
 
   it('answers an empty session without a cookie', async () => {
     const res = await t.json('/me');
@@ -70,15 +60,12 @@ describe('express-session', () => {
     expect(res.body).toEqual({});
   });
 
-  it.todo(
-    'logout destroys the session and the old cookie no longer restores it (needs res._implicitHeader / writeHead on the buffered path)',
-    async () => {
-      const login = await t.fetch('/login', { method: 'POST' });
-      const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
-      const out = await t.fetch('/logout', { method: 'POST', headers: { cookie } });
-      expect(out.status).toBe(201);
-      const res = await t.json('/me', { headers: { cookie } });
-      expect(res.body).toEqual({});
-    },
-  );
+  it('logout destroys the session and the old cookie no longer restores it', async () => {
+    const login = await t.fetch('/login', { method: 'POST' });
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    const out = await t.fetch('/logout', { method: 'POST', headers: { cookie } });
+    expect(out.status).toBe(201);
+    const res = await t.json('/me', { headers: { cookie } });
+    expect(res.body).toEqual({});
+  });
 });
