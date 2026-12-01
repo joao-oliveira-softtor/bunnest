@@ -157,7 +157,12 @@ export class BunRequest extends Readable {
         .toReversed()
         .slice(0, -1);
     const forwarded = trust ? this.headers['x-forwarded-for'] : undefined;
-    return forwarded ? forwarded.split(',').map((s) => s.trim()) : [];
+    return forwarded
+      ? forwarded
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
   }
 
   get ip(): string | undefined {
@@ -175,10 +180,10 @@ export class BunRequest extends Readable {
   }
 
   get protocol(): 'http' | 'https' {
-    const forwarded = this.trustsForwarded
-      ? this.headers['x-forwarded-proto']?.split(',')[0]?.trim()
-      : undefined;
-    const proto = forwarded ?? (this.native.url.startsWith('https:') ? 'https' : 'http');
+    const raw = this.trustsForwarded ? this.headers['x-forwarded-proto'] : undefined;
+    const proto =
+      (raw ? raw.split(',')[0]?.trim() : undefined) ??
+      (this.native.url.startsWith('https:') ? 'https' : 'http');
     return proto.toLowerCase() === 'https' ? 'https' : 'http';
   }
 
@@ -187,10 +192,12 @@ export class BunRequest extends Readable {
   }
 
   get host(): string {
-    const forwarded = this.trustsForwarded
-      ? this.headers['x-forwarded-host']?.split(',')[0]?.trim()
-      : undefined;
-    return forwarded ?? this.headers['host'] ?? hostOf(this.native.url);
+    const raw = this.trustsForwarded ? this.headers['x-forwarded-host'] : undefined;
+    return (
+      (raw ? raw.split(',')[0]?.trim() : undefined) ??
+      this.headers['host'] ??
+      hostOf(this.native.url)
+    );
   }
 
   get hostname(): string {

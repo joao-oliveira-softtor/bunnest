@@ -49,6 +49,20 @@ describe('trustProxy', () => {
     expect(res.body.host).toBe('api.example.com');
   });
 
+  test('com trustProxy, X-Forwarded-* vazio não sobrescreve o valor real', async () => {
+    app = await bootstrap(IpModule, { adapter: { trustProxy: true } });
+    const res = await app.json<Echo>('/ip', {
+      headers: { 'x-forwarded-host': '', 'x-forwarded-for': ', 6.6.6.6' },
+    });
+    expect(res.body.host).toBe(new URL(app.url).host);
+    expect(res.body.ips).toEqual(['6.6.6.6']);
+    expect(res.body.ip).toBe('6.6.6.6');
+    const proto = await app.adapter.fetch(
+      new Request('https://app.test/ip', { headers: { 'x-forwarded-proto': '' } }),
+    );
+    expect((await proto.json()).protocol).toBe('https');
+  });
+
   test('sem trustProxy, ignora x-forwarded-for (não deixa o cliente forjar o IP)', async () => {
     app = await bootstrap(IpModule);
     const res = await app.json<Echo>('/ip', { headers: forwarded });
