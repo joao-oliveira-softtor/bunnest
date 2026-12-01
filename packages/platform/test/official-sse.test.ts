@@ -149,14 +149,14 @@ const waitForSignalCompletingSseAbort = (url: string) =>
     'completing stream abort and teardown',
     url,
     '/sse/signal/completing/stats',
-    (s) => s.abortsObserved >= 1 && s.teardownsObserved >= 1,
+    (s) => s.abortsObserved > 0, // as the official utils.ts: one field only
   );
 const waitForSignalStreamingSseTeardown = (url: string) =>
   until(
     'streaming stream abort and teardown',
     url,
     '/sse/signal/streaming/stats',
-    (s) => s.abortsObserved >= 1 && s.teardownsObserved >= 1,
+    (s) => s.teardownsObserved > 0, // as the official utils.ts: one field only
   );
 
 const validationPipe = (app: INestApplication) => {

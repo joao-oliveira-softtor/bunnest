@@ -93,7 +93,10 @@ export function sendAndLeave(baseUrl: string, path: string, leaveWhen: 'headers'
 /** Opens a GET and returns a function that drops the socket, like a client going away. */
 export function startRequest(baseUrl: string, path: string): () => void {
   const req = get(`${baseUrl}${path}`, (res) => res.resume());
-  req.on('error', () => undefined);
+  // as the official utils.ts: only the reset that leaving causes is expected
+  req.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code !== 'ECONNRESET' && !req.destroyed) throw err;
+  });
   return () => req.destroy();
 }
 
@@ -105,11 +108,11 @@ export async function requestAndAbort(baseUrl: string, path: string, ms: number)
 }
 
 /** Polls a boolean predicate; resolves `true` once it holds, throws after `timeout` ms. */
-export async function pollUntil(predicate: () => boolean, timeout = 2000): Promise<true> {
+export async function pollUntil(predicate: () => boolean, timeout = 1000): Promise<true> {
   const deadline = Date.now() + timeout;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error(`condition not met within ${timeout}ms`);
-    await Bun.sleep(10);
+    await Bun.sleep(5);
   }
   return true;
 }
