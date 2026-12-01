@@ -9,7 +9,6 @@ description: What is planned for bunnest after the HTTP adapter.
 
 ## Later
 
-- Make `--adapter bun` the default in `@softtor/create-bunnest` (multipart, which blocked it, has landed).
 - GraphQL subscriptions over WebSocket (`graphql-ws`): `@softtor/bunnest-graphql` does not serve them yet. The server takes one upgrade hook, shared with `@softtor/bunnest-ws`; see [GraphQL](../graphql/).
 - Stable HTTP/2: it works today through Bun's experimental `serve: { http2: true }` (see [Configuration](../configuration/)); what is missing is stability in Bun. HTTP/3 is untested.
 

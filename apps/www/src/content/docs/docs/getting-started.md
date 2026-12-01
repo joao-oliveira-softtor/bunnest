@@ -8,10 +8,10 @@ Requires **Bun 1.4 or newer** (`bun upgrade`) and **NestJS 12 or newer**.
 ## Start a new project
 
 ```bash
-bunx @softtor/create-bunnest my-api --adapter bun
+bunx @softtor/create-bunnest my-api
 ```
 
-`bun create @softtor/bunnest my-api --adapter bun` does the same.
+`bun create @softtor/bunnest my-api` does the same. The project runs on the Bun adapter; pass `--adapter express` for the Express platform, which earlier versions of the generator used by default.
 
 ## Add it to an existing project
 
