@@ -1,6 +1,8 @@
 // Copied from https://github.com/nestjs/nest/blob/v12.6.3/integration/microservices/src/grpc-advanced/advanced.grpc.controller.ts (MIT)
 // Changes: the `@Client(...)` property becomes the client ORDERS_CLIENT injected from ClientsModule, with its address
 // taken from `ordersTarget` (a decorator argument is read at import time, before the test has a free port).
+// `find`'s `{ id }` parameter became `_req`, the unused `msg` parameters are underscored and `join` is dropped (unused
+// once the `@Client` property is gone), all for the repo's lint.
 import { Metadata } from '@grpc/grpc-js';
 import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import {

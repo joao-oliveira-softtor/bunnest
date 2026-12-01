@@ -2,7 +2,9 @@
 // math-grpc and orders-grpc, as hybrid apps with BunAdapter as the HTTP side.
 // Deviations from the specs: free ports instead of 5000/5001; `vi.fn()` is bun:test `mock()`; `assert.fail` is a
 // throw; the stream cases keep the messages they receive and assert them after the same 1 s wait, so they cannot
-// pass without a message; the grpc-js clients are closed in afterAll.
+// pass without a message; the grpc-js clients are closed in afterAll; the two orders "Sending Stream and receiving a
+// single message" cases call end() after the 1 s wait and wait for the callback (upstream never ends the stream, so
+// its callback assertion never ran).
 import 'reflect-metadata';
 import * as GRPC from '@grpc/grpc-js';
 import * as ProtoLoader from '@grpc/proto-loader';
