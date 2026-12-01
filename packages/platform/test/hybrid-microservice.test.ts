@@ -22,7 +22,7 @@ class HybridController {
   }
 
   @MessagePattern('sum')
-  sum(@Payload() data: number[]) {
+  sum(@Payload() data: [number, number]) {
     return data[0] + data[1];
   }
 }
