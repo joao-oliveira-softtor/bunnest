@@ -27,22 +27,7 @@ export function sendStat(
   options: SendOptions,
 ): boolean {
   const file = Bun.file(path);
-  const setIfAbsent = (name: string, value: string) => {
-    if (!res.hasHeader(name)) res.setHeader(name, value);
-  };
-  const maxAge = toSeconds(options.maxAge);
-  if (options.acceptRanges !== false) setIfAbsent('Accept-Ranges', 'bytes');
-  if (options.cacheControl !== false && maxAge !== undefined) {
-    setIfAbsent(
-      'Cache-Control',
-      `public, max-age=${maxAge}${options.immutable ? ', immutable' : ''}`,
-    );
-  }
-  if (options.lastModified !== false)
-    setIfAbsent('Last-Modified', new Date(info.mtimeMs).toUTCString());
-  if (options.etag !== false) {
-    setIfAbsent('ETag', `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`);
-  }
+  setCacheHeaders(res, info, options);
   if (!res.hasHeader('Content-Type') && file.type) {
     res.setHeader('Content-Type', file.type.replace(';charset=', '; charset='));
   }
@@ -58,30 +43,63 @@ export function sendStat(
     return true;
   }
 
-  const range = options.acceptRanges !== false ? req.headers.range : undefined;
-  if (
-    range &&
-    /^ *bytes=/.test(range) &&
-    rangeIsFresh(req.headers['if-range'], etag, lastModified)
-  ) {
-    const parsed = parseRange(info.size, range);
-    if (parsed === 'unsatisfiable') {
-      res.setHeader('Content-Range', `bytes */${info.size}`);
-      res.removeHeader('Content-Type');
-      res.removeHeader('Content-Length');
-      return false;
-    }
-    if (parsed) {
-      const [start, end] = parsed;
-      res.status(206);
-      res.setHeader('Content-Range', `bytes ${start}-${end}/${info.size}`);
-      res.removeHeader('Content-Length');
-      res.sendBunFile(file.slice(start, end + 1));
-      return true;
-    }
+  const parsed = requestedRange(req, info.size, options, etag, lastModified);
+  if (parsed === 'unsatisfiable') {
+    res.setHeader('Content-Range', `bytes */${info.size}`);
+    res.removeHeader('Content-Type');
+    res.removeHeader('Content-Length');
+    return false;
+  }
+  if (parsed) {
+    const [start, end] = parsed;
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${info.size}`);
+    res.removeHeader('Content-Length');
+    res.sendBunFile(file.slice(start, end + 1));
+    return true;
   }
   res.sendBunFile(file, options.acceptRanges === false && !!req.headers.range);
   return true;
+}
+
+function setIfAbsent(res: BunResponse, name: string, value: string): void {
+  if (!res.hasHeader(name)) res.setHeader(name, value);
+}
+
+/** Accept-Ranges, Cache-Control, Last-Modified and ETag, each only when absent. */
+function setCacheHeaders(res: BunResponse, info: Stats, options: SendOptions): void {
+  const maxAge = toSeconds(options.maxAge);
+  if (options.acceptRanges !== false) setIfAbsent(res, 'Accept-Ranges', 'bytes');
+  if (options.cacheControl !== false && maxAge !== undefined) {
+    setIfAbsent(
+      res,
+      'Cache-Control',
+      `public, max-age=${maxAge}${options.immutable ? ', immutable' : ''}`,
+    );
+  }
+  if (options.lastModified !== false)
+    setIfAbsent(res, 'Last-Modified', new Date(info.mtimeMs).toUTCString());
+  if (options.etag !== false) {
+    setIfAbsent(
+      res,
+      'ETag',
+      `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
+    );
+  }
+}
+
+/** The parsed `Range` when the request carries a usable, still-fresh `bytes=` one. */
+function requestedRange(
+  req: BunRequest,
+  size: number,
+  options: SendOptions,
+  etag: string | undefined,
+  lastModified: string | undefined,
+): [number, number] | 'unsatisfiable' | undefined {
+  const range = options.acceptRanges !== false ? req.headers.range : undefined;
+  if (!range || !/^ *bytes=/.test(range)) return undefined;
+  if (!rangeIsFresh(req.headers['if-range'], etag, lastModified)) return undefined;
+  return parseRange(size, range);
 }
 
 /** `If-Range` as in `send`: an entity tag must match, a date must not be older than Last-Modified. */
@@ -100,18 +118,26 @@ function rangeIsFresh(
 function parseRange(size: number, header: string): [number, number] | 'unsatisfiable' | undefined {
   const m = /^\s*bytes=\s*(\d*)\s*-\s*(\d*)\s*$/.exec(header);
   if (!m || (!m[1] && !m[2])) return undefined;
-  let start: number;
-  let end: number;
-  if (!m[1]) {
-    start = Math.max(size - Number(m[2]), 0);
-    end = size - 1;
-    if (Number(m[2]) === 0) return 'unsatisfiable';
-  } else {
-    start = Number(m[1]);
-    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-    if (m[2] && Number(m[2]) < start) return undefined;
-  }
-  return start >= size ? 'unsatisfiable' : [start, end];
+  return m[1] ? explicitRange(size, m[1], m[2]!) : suffixRange(size, Number(m[2]));
+}
+
+/** `bytes=-N`: the last N bytes. */
+function suffixRange(size: number, n: number): [number, number] | 'unsatisfiable' {
+  if (n === 0) return 'unsatisfiable';
+  const start = Math.max(size - n, 0);
+  return start >= size ? 'unsatisfiable' : [start, size - 1];
+}
+
+/** `bytes=S-` or `bytes=S-E`. */
+function explicitRange(
+  size: number,
+  first: string,
+  last: string,
+): [number, number] | 'unsatisfiable' | undefined {
+  const start = Number(first);
+  if (last && Number(last) < start) return undefined;
+  if (start >= size) return 'unsatisfiable';
+  return [start, last ? Math.min(Number(last), size - 1) : size - 1];
 }
 
 /** `Content-Disposition: attachment` as the `content-disposition` package builds it. */
