@@ -88,6 +88,13 @@ class CatsResolver {
   }
 
   @Query(() => String)
+  cookies(@Context('res') res: { cookie: (name: string, value: string) => void }) {
+    res.cookie('a', '1');
+    res.cookie('b', '2');
+    return 'baked';
+  }
+
+  @Query(() => String)
   @UseGuards(DenyGuard)
   secret() {
     return 'secret';
@@ -292,6 +299,17 @@ describe('BunYogaDriver', () => {
     try {
       const res = await send(app, '/graphql/anything', post('{ hello }'));
       expect(res.status).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('sends two cookies set by a resolver as separate Set-Cookie headers', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql', post('{ cookies }'));
+      expect(await res.json()).toEqual({ data: { cookies: 'baked' } });
+      expect(res.headers.getSetCookie()).toHaveLength(2);
     } finally {
       await app.close();
     }

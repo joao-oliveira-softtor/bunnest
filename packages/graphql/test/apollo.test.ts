@@ -312,6 +312,27 @@ describe('BunApolloDriver', () => {
     }
   });
 
+  it('rejects a GET without the apollo-require-preflight header (CSRF)', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, `/graphql?query=${encodeURIComponent('{ hello }')}`);
+      expect(res.status).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('fails to boot when @nestjs/apollo has no createRejectSubscriptionsPlugin', async () => {
+    class OldApolloDriver extends BunApolloDriver {}
+    (OldApolloDriver.prototype as any).createRejectSubscriptionsPlugin = undefined;
+    const app = NestFactory.create(
+      appModule({ driver: OldApolloDriver as any }),
+      new BunAdapter(),
+      { logger: false },
+    );
+    await expect(app.then((a) => a.init())).rejects.toThrow('@nestjs/apollo 14.2.2');
+  });
+
   it('serves a REST controller next to the GraphQL endpoint', async () => {
     const app = await boot();
     try {
