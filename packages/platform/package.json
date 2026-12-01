@@ -1,6 +1,6 @@
 {
   "name": "@softtor/bunnest-platform",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "NestJS HTTP adapter for the Bun runtime — run Nest on Bun.serve instead of Express",
   "license": "MIT",
   "type": "module",
