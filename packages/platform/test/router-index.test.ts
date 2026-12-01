@@ -838,3 +838,156 @@ describe('Router lookup order: through Nest', () => {
     expect(await answers(Infinity)).toEqual(indexed);
   });
 });
+
+describe('Router index: where each layer is filed', () => {
+  const bucketsOf = (build: Build) => {
+    const router = new Router();
+    build(router, handlers([]));
+    return (router as unknown as { layers: { bucket?: unknown }[] }).layers.map((l) => l.bucket);
+  };
+
+  it('files literal paths under their own key and unindexable ones with every request', () => {
+    expect(
+      bucketsOf((r, h) => {
+        r.get('/cats', h('a'));
+        r.use('/cats', h('b'));
+        r.get('/', h('c'));
+        r.use('//', h('d'));
+        r.get('/cats/:id', h('e'));
+        r.get('/cats{/*path}', h('f'));
+        r.get('cats', h('g'));
+        r.get(':id', h('h'));
+        r.get('/σ', h('i'));
+        r.get('/cats{/a}x', h('j'));
+        r.get('/cats{:a/b}', h('k'));
+      }),
+    ).toEqual([
+      { exact: true, key: '/cats' },
+      { exact: false, key: '/cats' },
+      { exact: true, key: '' },
+      undefined,
+      { exact: false, key: '/cats' },
+      { exact: false, key: '/cats' },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('still answers what a narrower filing would hide', () => {
+    const build: Build = (r, h) => {
+      r.get('/σ', h('sigma'));
+      r.get('/cats{/a}x', h('tail'));
+      r.get('/cats{:a/b}', h('group'));
+    };
+    // Sigma and final sigma share an upper case, so the route regex matches both; their lower cases differ.
+    expect(both(build, 'GET', '/ς')).toEqual(['sigma{}', 'final:404', 'body:Cannot GET /ς']);
+    expect(both(build, 'GET', '/catsx')).toEqual(['tail{}', 'final:404', 'body:Cannot GET /catsx']);
+    expect(both(build, 'GET', '/catsx/b')).toEqual([
+      'group{"a":"x"}',
+      'final:404',
+      'body:Cannot GET /catsx/b',
+    ]);
+  });
+
+  /** How many layer matchers a GET to the first of `n` routes runs; the rest are walked past. */
+  const matcherCalls = (n: number) => {
+    const log: string[] = [];
+    const router = new Router();
+    const h = handlers(log);
+    for (let i = 0; i < n; i++) router.get(`/fill/${i}`, h(`f${i}`));
+    let calls = 0;
+    for (const layer of (router as unknown as { layers: { matcher: Function }[] }).layers) {
+      const matcher = layer.matcher;
+      layer.matcher = (path: string) => (calls++, matcher(path));
+    }
+    run(router, log, 'GET', '/fill/0');
+    return calls;
+  };
+
+  it('walks every layer up to 16 and consults the index from 17', () => {
+    expect(matcherCalls(16)).toBe(16);
+    expect(matcherCalls(17)).toBe(1);
+  });
+});
+
+describe('Router registration and failure edges', () => {
+  it('validates maxParamLength from 1 up', () => {
+    expect(() => new Router({ maxParamLength: 1 })).not.toThrow();
+    expect(() => new Router({ maxParamLength: 0 })).toThrow(TypeError);
+  });
+
+  it('mounts a list of paths and takes handlers without a path', () => {
+    const log: string[] = [];
+    const router = new Router();
+    const h = handlers(log);
+    router.use(['/a', '/b'], h('list'));
+    router.get(h('get'));
+    router.all(h('all'));
+    run(router, log, 'GET', '/b');
+    run(router, log, 'GET', '/');
+    expect(log).toEqual([
+      'list{}',
+      'final:404',
+      'body:Cannot GET /b',
+      'get{}',
+      'all{}',
+      'final:404',
+      'body:Cannot GET /',
+    ]);
+  });
+
+  it('lets use("/") and use("") match every path', () => {
+    const log: string[] = [];
+    const router = new Router();
+    const h = handlers(log);
+    router.use('/', h('slash'));
+    router.use('', h('empty'));
+    run(router, log, 'GET', '/x/y');
+    expect(log.slice(0, 2)).toEqual(['slash{}', 'empty{}']);
+  });
+
+  it('hands a falsy rejection or throw to the error layer unchanged', async () => {
+    const fails = [
+      () => Promise.reject(0),
+      () => Promise.reject(''),
+      () => {
+        throw 0;
+      },
+    ];
+    for (const fail of fails) {
+      const seen: unknown[] = [];
+      const router = new Router();
+      router.get('/', fail);
+      router.use((err: unknown, _req: any, _res: any, _next: any) => void seen.push(err));
+      run(router, [], 'GET', '/');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(seen).toHaveLength(1);
+      expect(seen[0] === 0 || seen[0] === '').toBe(true);
+    }
+  });
+
+  const answer = (err: unknown) => {
+    const log: string[] = [];
+    const router = new Router();
+    router.get('/', () => {
+      throw err;
+    });
+    const quiet = spyOn(console, 'error').mockImplementation(() => {});
+    run(router, log, 'GET', '/');
+    const logged = quiet.mock.calls.length;
+    quiet.mockRestore();
+    return { final: log.find((l) => l.startsWith('final:')), logged };
+  };
+
+  it('keeps an error status only inside 400-599, and logs only 5xx', () => {
+    expect(answer({ status: 404 })).toEqual({ final: 'final:404', logged: 0 });
+    expect(answer({ status: 499 })).toEqual({ final: 'final:499', logged: 0 });
+    expect(answer({ status: 500 })).toEqual({ final: 'final:500', logged: 1 });
+    expect(answer({ status: 599 })).toEqual({ final: 'final:599', logged: 1 });
+    for (const status of [600, 399, 100, '404'])
+      expect(answer({ status })).toEqual({ final: 'final:500', logged: 1 });
+  });
+});
