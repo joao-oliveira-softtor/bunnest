@@ -1,5 +1,5 @@
 import { METHODS } from 'node:http';
-import { match, type MatchFunction } from 'path-to-regexp';
+import { match, parse, type MatchFunction } from 'path-to-regexp';
 import type { BunRequest } from './request.js';
 import type { BunResponse } from './response.js';
 
@@ -22,6 +22,35 @@ interface Layer {
   isError: boolean;
   /** Express' `req.route` for a route layer: its path and methods (every method for `all()`). */
   route?: { path: string; methods: Record<string, true> };
+  /** Index bucket: `exact` matches only paths with this key, `prefix` this key and below; none = every path. */
+  bucket?: { exact: boolean; key: string };
+}
+
+/** Lookup key shared by registration and requests: lowercase, no trailing slashes. */
+const key = (s: string): string => s.toLowerCase().replace(/\/+$/, '');
+// Route regexes use flag `i` without `u`, so a non-ASCII char never matches an ASCII literal: an
+// ASCII-only literal is matched only by request text that lowercases to the same key.
+const LITERAL = /^[A-Za-z0-9._~%/-]*$/;
+
+/** Where `matcher` can match, from the same pattern string it was built on. */
+function bucketOf(pattern: string, end: boolean): Layer['bucket'] {
+  const [first, second, ...more] = parse(pattern).tokens;
+  if (first?.type !== 'text' || !first.value.startsWith('/') || !LITERAL.test(first.value))
+    return undefined;
+  const text = first.value;
+  const bucket = (exact: boolean, k: string) =>
+    k === '' && !exact ? undefined : { exact, key: k };
+  if (!second) return bucket(end, key(text));
+  // Nest's mount form `/cats{/*path}`: the group starts with a slash, so `/cats` itself is the prefix.
+  const groupHead = second.type === 'group' ? second.tokens[0] : undefined;
+  if (!more.length && groupHead?.type === 'text' && groupHead.value.startsWith('/'))
+    return bucket(false, key(text));
+  return bucket(false, key(text.slice(0, text.lastIndexOf('/'))));
+}
+
+/** `s` cut before each `/` after the first character, longest first: `/a/b/c` → `/a/b`, `/a`. */
+function* cuts(s: string): Generator<string> {
+  for (let i = s.lastIndexOf('/'); i >= 1; i = s.lastIndexOf('/', i - 1)) yield s.slice(0, i);
 }
 
 const VERBS = [
@@ -52,6 +81,16 @@ type Verb = (typeof VERBS)[number];
 export class Router {
   private readonly layers: Layer[] = [];
   private readonly maxParamLength?: number;
+  /** Off only in tests, which compare the index against the plain linear walk. */
+  private useIndex = true;
+  /** Bumped by every `add()`: a dispatch that sees it change finishes with the linear walk. */
+  private version = 0;
+  /** Built on the first dispatch after an `add()`. */
+  private lookup?: {
+    exact: Map<string, number[]>;
+    prefix: Map<string, number[]>;
+    linear: number[];
+  };
   /** Express' `strict routing` and `case sensitive routing`, read when a layer is added. */
   strict = false;
   caseSensitive = false;
@@ -106,21 +145,62 @@ export class Router {
   private add(method: string | null, path: string | null, handler: Function, end: boolean): void {
     if (typeof handler !== 'function') throw new TypeError('Router handlers must be functions');
     const matchAll = path === null || path === '/' || path === '';
+    // Express' router "loosens" paths: `/users/` is registered as `/users`, then matches both.
+    // `use` layers always loosen; route layers only when not strict (Express' Layer).
+    const pattern =
+      matchAll && !end ? null : end && this.strict ? path! : path!.replace(/\/+$/, '') || '/';
     const matcher =
-      matchAll && !end
+      pattern === null
         ? null
-        : // Express' router "loosens" paths: `/users/` is registered as `/users`, then matches both.
-          // `use` layers always loosen; route layers only when not strict (Express' Layer).
-          match<Record<string, string>>(
-            end && this.strict ? path! : path!.replace(/\/+$/, '') || '/',
-            {
-              end,
-              sensitive: this.caseSensitive,
-              trailing: end ? !this.strict : true,
-              decode: decodeURIComponent,
-            },
-          );
-    this.layers.push({ method, path, matcher, handler, isError: handler.length === 4 });
+        : match<Record<string, string>>(pattern, {
+            end,
+            sensitive: this.caseSensitive,
+            trailing: end ? !this.strict : true,
+            decode: decodeURIComponent,
+          });
+    const isError = handler.length === 4;
+    const bucket = pattern === null || isError ? undefined : bucketOf(pattern, end);
+    this.layers.push({ method, path, matcher, handler, isError, bucket });
+    this.version++;
+    this.lookup = undefined;
+  }
+
+  /** Candidate layer positions per key, in registration order; rebuilt as new arrays, never mutated. */
+  private rebuild(): NonNullable<Router['lookup']> {
+    const linear: number[] = [];
+    const exact = new Map<string, number[]>();
+    const prefix = new Map<string, number[]>();
+    this.layers.forEach(({ bucket }, i) => {
+      if (!bucket) return void linear.push(i);
+      const map = bucket.exact ? exact : prefix;
+      map.get(bucket.key)?.push(i) ?? map.set(bucket.key, [i]);
+    });
+    // A prefix layer is a candidate for its own key and every key below it.
+    const withAncestors = (k: string, own: number[]) =>
+      [...linear, ...own, ...[k, ...cuts(k)].flatMap((p) => prefix.get(p) ?? [])].sort(
+        (a, b) => a - b,
+      );
+    const list = (map: Map<string, number[]>, own: (k: string) => number[]) =>
+      new Map([...map.keys()].map((k) => [k, withAncestors(k, own(k))]));
+    return (this.lookup = {
+      exact: list(exact, (k) => exact.get(k)!),
+      prefix: list(prefix, () => []),
+      linear,
+    });
+  }
+
+  /** Positions of the layers that can match `path`: the deepest indexed key wins, since its list holds every shallower one. */
+  private candidates(path: string): number[] {
+    const { exact, prefix, linear } = this.lookup ?? this.rebuild();
+    const k = key(path);
+    const hit = exact.get(k);
+    if (hit) return hit;
+    // `k` itself, then the same cuts as `cuts()`, without allocating per request.
+    for (let i = k.length; i >= 1; i = k.lastIndexOf('/', i - 1)) {
+      const list = prefix.get(k.slice(0, i));
+      if (list) return list;
+    }
+    return linear;
   }
 
   /** In-process dispatch. Resolves when the response has been committed. */
@@ -133,11 +213,17 @@ export class Router {
     const { layers } = this;
     const method = req.method;
     const path = req.path;
-    const { maxParamLength } = this;
+    const { maxParamLength, version } = this;
+    // `index` is always the last visited layer + 1, so a walk can leave `order` for the linear one.
+    let order = this.useIndex ? this.candidates(path) : null;
+    let pos = 0;
     let index = 0;
 
     const next: NextFunction = (err?: unknown) => {
-      while (index < layers.length) {
+      // A layer added since this request started may sit anywhere after `index`: walk them all.
+      if (order && this.version !== version) order = null;
+      while (order ? pos < order.length : index < layers.length) {
+        if (order) index = order[pos++]!;
         const layer = layers[index++]!;
         if (layer.isError !== (err !== undefined && err !== null && err !== 'route')) continue;
         if (
