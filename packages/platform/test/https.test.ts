@@ -114,3 +114,19 @@ describe('httpsOptions without key and cert', () => {
     );
   });
 });
+
+describe('adapter serve.tls as an array', () => {
+  it('leaves a per-hostname list untouched and skips the key and cert check', async () => {
+    const pair = await selfSigned();
+    const t = await bootstrap(RootModule, {
+      adapter: { serve: { tls: [{ ...pair, serverName: 'localhost' }] } as never },
+      app: { httpsOptions: { pfx: 'x' } },
+    });
+    try {
+      expect(t.url).toStartWith('https://');
+      expect((await t.fetch('/', insecure)).status).toBe(200);
+    } finally {
+      await t.close();
+    }
+  });
+});

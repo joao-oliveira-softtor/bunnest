@@ -77,7 +77,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly registeredPrefixes = new Set<string>();
   private readonly views = new ViewRenderer();
   private readonly settings = new Map<string, unknown>();
-  readonly locals: Record<string, unknown> = {};
+  private readonly locals: Record<string, unknown> = {};
   private readonly adapterOptions: BunAdapterOptions;
   private parsersRegistered = false;
   private isShuttingDown = false;
@@ -136,11 +136,14 @@ export class BunAdapter extends AbstractHttpAdapter<
       if (ignored.length) {
         this.logger.warn(`httpsOptions ignored, Bun's TLS does not support: ${ignored.join(', ')}`);
       }
-      serve.tls = { ...tls, ...serve.tls } as BunServeOptions['tls'];
-      const final = serve.tls as Record<string, unknown> | undefined;
-      // Bun.serve silently boots plain HTTP when the key or cert is missing (e.g. only `pfx`).
-      if (!final?.key || !final?.cert) {
-        throw new Error('httpsOptions needs both key and cert: Bun does not support pfx.');
+      // A per-hostname TLS list in `serve.tls` wins untouched.
+      if (!Array.isArray(serve.tls)) {
+        serve.tls = { ...tls, ...serve.tls } as BunServeOptions['tls'];
+        const final = serve.tls as Record<string, unknown> | undefined;
+        // Bun.serve silently boots plain HTTP when the key or cert is missing (e.g. only `pfx`).
+        if (!final?.key || !final?.cert) {
+          throw new Error('httpsOptions needs both key and cert: Bun does not support pfx.');
+        }
       }
     }
     this.httpServer = new BunHttpServer(this.fetch, serve);
