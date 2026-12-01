@@ -9,13 +9,29 @@ export interface ViewEngine {
 
 export type ViewEngineOption = 'ejs' | 'hbs' | 'handlebars' | 'pug' | ViewEngine;
 
+export type EngineCallback = (
+  path: string,
+  options: object,
+  cb: (err: unknown, html?: string) => void,
+) => void;
+
 export class ViewRenderer {
-  private engine: ViewEngine | null = null;
+  private engine: ViewEngine | string | null = null;
+  private readonly engines = new Map<string, ViewEngine>();
   private dirs: string[] = [resolve('views')];
 
   setEngine(engine: ViewEngineOption | string): void {
-    this.engine =
-      typeof engine === 'string' ? builtin(engine as 'ejs' | 'hbs' | 'handlebars' | 'pug') : engine;
+    this.engine = engine;
+  }
+
+  /** Express-style `app.engine(ext, (path, options, callback) => ...)`. */
+  registerEngine(ext: string, fn: EngineCallback): void {
+    const extension = ext.replace(/^\./, '');
+    this.engines.set(extension, {
+      extension,
+      render: (file, data) =>
+        new Promise((ok, fail) => fn(file, data, (e, html) => (e ? fail(e) : ok(html ?? '')))),
+    });
   }
 
   setDirs(dirs: string | string[]): void {
@@ -28,11 +44,15 @@ export class ViewRenderer {
 
   async render(view: string, data: object): Promise<string> {
     if (!this.engine) throw new Error('No view engine configured. Call app.setViewEngine() first.');
-    const ext = this.engine.extension;
+    const engine =
+      typeof this.engine === 'string'
+        ? (this.engines.get(this.engine) ?? builtin(this.engine as 'ejs'))
+        : this.engine;
+    const ext = engine.extension;
     const name = ext && !extname(view) ? `${view}.${ext}` : view;
     for (const dir of this.dirs) {
       const file = join(dir, name);
-      if (await Bun.file(file).exists()) return this.engine.render(file, data);
+      if (await Bun.file(file).exists()) return engine.render(file, data);
     }
     throw new Error(`View "${view}" not found in ${this.dirs.join(', ')}`);
   }

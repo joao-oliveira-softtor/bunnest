@@ -26,7 +26,7 @@ import { serveStatic, type StaticOptions } from './static.js';
 import { addLeadingSlash, isNil, isObject, stripEndSlash } from './utils.js';
 import { applyVersionFilter } from './version-filter.js';
 import type { NestBunApplication } from './interfaces.js';
-import { ViewRenderer, type ViewEngineOption } from './views.js';
+import { ViewRenderer, type EngineCallback, type ViewEngineOption } from './views.js';
 
 export interface BunAdapterOptions {
   /** Options forwarded to `Bun.serve()`. */
@@ -58,6 +58,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly routerMethodFactory = new RouterMethodFactory();
   private readonly registeredPrefixes = new Set<string>();
   private readonly views = new ViewRenderer();
+  private readonly settings = new Map<string, unknown>();
   readonly locals: Record<string, unknown> = {};
   private readonly adapterOptions: BunAdapterOptions;
   private parsersRegistered = false;
@@ -347,12 +348,42 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   override setViewEngine(engine: ViewEngineOption | string): this {
+    this.settings.set('view engine', engine);
     this.views.setEngine(engine);
     return this;
   }
 
   setBaseViewsDir(path: string | string[]): this {
+    this.settings.set('views', path);
     this.views.setDirs(path);
+    return this;
+  }
+
+  /** `app.set(key)` reads a setting; `app.set(key, value)` writes one (Express subset: views). */
+  set(key: string, ...value: unknown[]): unknown {
+    if (value.length === 0) return this.settings.get(key);
+    if (key === 'views') return this.setBaseViewsDir(value[0] as string | string[]);
+    if (key === 'view engine') return this.setViewEngine(value[0] as ViewEngineOption);
+    this.settings.set(key, value[0]);
+    // The adapter never sends X-Powered-By, so that setting needs no effect.
+    if (key !== 'x-powered-by') {
+      this.logger.warn(
+        `app.set('${key}') has no effect on BunAdapter; use the BunAdapter options.`,
+      );
+    }
+    return this;
+  }
+
+  enable(key: string): this {
+    return this.set(key, true) as this;
+  }
+
+  disable(key: string): this {
+    return this.set(key, false) as this;
+  }
+
+  engine(ext: string, fn: EngineCallback): this {
+    this.views.registerEngine(ext, fn);
     return this;
   }
 
