@@ -99,4 +99,9 @@ describe('getUrl() and listen()', () => {
     const app = await create();
     await expect(app.listen(0, '1')).rejects.toMatchObject({ code: 'EADDRNOTAVAIL' });
   });
+
+  it('rejects listen() if the port is out of range', async () => {
+    const app = await create();
+    await expect(app.listen(70000)).rejects.toMatchObject({ code: 'ERR_SOCKET_BAD_PORT' });
+  });
 });

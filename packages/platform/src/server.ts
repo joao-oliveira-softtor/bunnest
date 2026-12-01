@@ -186,6 +186,10 @@ export class BunHttpServer extends EventEmitter {
       }
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
+      // Bun reports ERR_OUT_OF_RANGE; Node's listen() reports ERR_SOCKET_BAD_PORT
+      if (err.name === 'RangeError' && /options\.port/.test(err.message)) {
+        (err as NodeJS.ErrnoException).code = 'ERR_SOCKET_BAD_PORT';
+      }
       if (this.listenerCount('error') > 0) this.emit('error', err);
       else if (callback) callback(err);
       else throw err;
