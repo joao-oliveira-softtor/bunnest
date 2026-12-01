@@ -5,7 +5,7 @@ import { bootstrap } from './helpers.js';
 
 // The router may answer from an index of candidate layers instead of walking every layer. Whatever
 // it does must be indistinguishable from the plain linear walk: same handlers, same order, same
-// params, same final answer. `useIndex = false` is the linear reference.
+// params, same final answer. `indexFrom = Infinity` is the linear reference, `0` forces the index.
 
 type Handlers = {
   /** A handler that records its label and calls `next()`. */
@@ -56,7 +56,7 @@ function run(router: Router, log: string[], method: string, path: string): void 
 
 function make(indexed: boolean, opts: Opts = {}): Router {
   const router = new Router();
-  (router as unknown as { useIndex: boolean }).useIndex = indexed;
+  (router as unknown as { indexFrom: number }).indexFrom = indexed ? 0 : Infinity;
   router.strict = opts.strict ?? false;
   router.caseSensitive = opts.caseSensitive ?? false;
   return router;
@@ -149,8 +149,32 @@ describe('Router lookup order: indexed equals linear', () => {
   }
 
   it('is not vacuous: the router has the index switch the tests flip', () => {
-    expect('useIndex' in new Router()).toBe(true);
-    expect((make(true) as unknown as { useIndex: boolean }).useIndex).toBe(true);
+    expect('indexFrom' in new Router()).toBe(true);
+    expect((new Router() as unknown as { indexFrom: number }).indexFrom).toBe(16);
+  });
+
+  it('answers the same below and above the default index threshold', () => {
+    // Default router: `rest` alone (18 layers) uses the index; with a 16-layer cap it would not.
+    // Pad a small build to either side of 16 layers and compare with the forced-linear walk.
+    const small: Build = (r, h) => {
+      r.use('/api', h('use-api'));
+      r.get('/api/r1', h('r1'));
+      r.get('/api/r1/:id', h('r1id'));
+      r.use(h('global'));
+    };
+    const answers = (fill: number, indexed?: boolean) => {
+      const log: string[] = [];
+      const router = indexed === undefined ? new Router() : make(indexed);
+      const h = handlers(log);
+      for (let i = 0; i < fill; i++) router.get(`/fill/${i}`, h(`fill${i}`));
+      small(router, h);
+      for (const path of paths) run(router, log, 'GET', path);
+      expect((router as unknown as { layers: unknown[] }).layers.length).toBe(fill + 4);
+      return log;
+    };
+    expect(answers(12)).toEqual(answers(12, false)); // 16 layers: linear by default
+    expect(answers(13)).toEqual(answers(13, false)); // 17 layers: indexed by default
+    expect(answers(13)).toEqual(answers(0, false));
   });
 
   it('is not vacuous: the table reaches many different layers', () => {

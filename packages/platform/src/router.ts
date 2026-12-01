@@ -27,7 +27,12 @@ interface Layer {
 }
 
 /** Lookup key shared by registration and requests: lowercase, no trailing slashes. */
-const key = (s: string): string => s.toLowerCase().replace(/\/+$/, '');
+function key(s: string): string {
+  const lower = s.toLowerCase();
+  let end = lower.length;
+  while (end > 0 && lower.charCodeAt(end - 1) === 47 /* / */) end--;
+  return end === lower.length ? lower : lower.slice(0, end);
+}
 // Route regexes use flag `i` without `u`, so a non-ASCII char never matches an ASCII literal: an
 // ASCII-only literal is matched only by request text that lowercases to the same key.
 const LITERAL = /^[A-Za-z0-9._~%/-]*$/;
@@ -81,8 +86,8 @@ type Verb = (typeof VERBS)[number];
 export class Router {
   private readonly layers: Layer[] = [];
   private readonly maxParamLength?: number;
-  /** Off only in tests, which compare the index against the plain linear walk. */
-  private useIndex = true;
+  // Below this many layers the linear walk was as fast as the lookup (bench/router.ts sweep, crossover ~19 layers).
+  private indexFrom = 16;
   /** Bumped by every `add()`: a dispatch that sees it change finishes with the linear walk. */
   private version = 0;
   /** Built on the first dispatch after an `add()`. */
@@ -192,6 +197,9 @@ export class Router {
   /** Positions of the layers that can match `path`: the deepest indexed key wins, since its list holds every shallower one. */
   private candidates(path: string): number[] {
     const { exact, prefix, linear } = this.lookup ?? this.rebuild();
+    // Keys are already normalized, so a hit on the raw path is the same hit `key(path)` would give.
+    const raw = exact.get(path);
+    if (raw) return raw;
     const k = key(path);
     const hit = exact.get(k);
     if (hit) return hit;
@@ -215,7 +223,7 @@ export class Router {
     const path = req.path;
     const { maxParamLength, version } = this;
     // `index` is always the last visited layer + 1, so a walk can leave `order` for the linear one.
-    let order = this.useIndex ? this.candidates(path) : null;
+    let order = layers.length > this.indexFrom ? this.candidates(path) : null;
     let pos = 0;
     let index = 0;
 
