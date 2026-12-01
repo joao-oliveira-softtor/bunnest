@@ -86,7 +86,8 @@ type Verb = (typeof VERBS)[number];
 export class Router {
   private readonly layers: Layer[] = [];
   private readonly maxParamLength?: number;
-  // Below this many layers the linear walk was as fast as the lookup (bench/router.ts sweep, crossover ~19 layers).
+  // Index from 17 layers: the bench/router.ts sweep put the crossover near 19 layers,
+  // and 16 keeps the 10-route case on the linear walk.
   private indexFrom = 16;
   /** Bumped by every `add()`: a dispatch that sees it change finishes with the linear walk. */
   private version = 0;

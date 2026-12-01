@@ -1,5 +1,14 @@
 import { describe, expect, it, spyOn } from 'bun:test';
-import { Controller, Get, Module, Param } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Injectable,
+  Module,
+  Param,
+  type MiddlewareConsumer,
+  type NestMiddleware,
+  type NestModule,
+} from '@nestjs/common';
 import { Router } from '../src/router.js';
 import { bootstrap } from './helpers.js';
 
@@ -743,6 +752,22 @@ class DogsController {
   }
 }
 
+@Controller('files')
+class FilesController {
+  @Get('*path')
+  file(@Param('path') path: string[]) {
+    return `file ${path.join('/')}`;
+  }
+}
+
+@Injectable()
+class TagMiddleware implements NestMiddleware {
+  use(_req: unknown, res: { setHeader(k: string, v: string): void }, next: () => void) {
+    res.setHeader('x-tag', 'dogs');
+    next();
+  }
+}
+
 @Controller()
 class RootController {
   @Get('health')
@@ -751,12 +776,21 @@ class RootController {
   }
 }
 
-@Module({ controllers: [CatsController, DogsController, RootController] })
-class AppModule {}
+@Module({ controllers: [CatsController, DogsController, RootController, FilesController] })
+class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(TagMiddleware).forRoutes(DogsController);
+  }
+}
 
 describe('Router lookup order: through Nest', () => {
   it('serves exact, param and unknown routes under a global prefix', async () => {
-    const t = await bootstrap(AppModule, { configure: (app) => app.setGlobalPrefix('api') });
+    const t = await bootstrap(AppModule, {
+      configure: (app, adapter) => {
+        app.setGlobalPrefix('api');
+        (adapter.router as unknown as { indexFrom: number }).indexFrom = 0;
+      },
+    });
     try {
       const get = async (path: string) => {
         const { status, body } = await t.json(path);
@@ -773,5 +807,34 @@ describe('Router lookup order: through Nest', () => {
     } finally {
       await t.close();
     }
+  });
+
+  it('serves forRoutes middleware and wildcard routes the same through the index and linearly', async () => {
+    const answers = async (indexFrom: number) => {
+      const t = await bootstrap(AppModule, {
+        configure: (app, adapter) => {
+          app.setGlobalPrefix('api');
+          (adapter.router as unknown as { indexFrom: number }).indexFrom = indexFrom;
+        },
+      });
+      try {
+        const out: unknown[] = [];
+        for (const path of ['/api/dogs', '/api/dogs/rex', '/api/cats/7', '/api/files/a/b.txt'])
+          out.push(await t.json(path).then((r) => [r.status, r.body, r.headers.get('x-tag')]));
+        out.push((await t.json('/api/files'))?.status);
+        return out;
+      } finally {
+        await t.close();
+      }
+    };
+    const indexed = await answers(0);
+    expect(indexed).toEqual([
+      [200, 'dogs', 'dogs'],
+      [200, 'dog rex', 'dogs'],
+      [200, 'cat 7', null],
+      [200, 'file a/b.txt', null],
+      404,
+    ]);
+    expect(await answers(Infinity)).toEqual(indexed);
   });
 });
