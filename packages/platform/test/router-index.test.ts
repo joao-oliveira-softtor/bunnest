@@ -148,6 +148,11 @@ describe('Router lookup order: indexed equals linear', () => {
     }
   }
 
+  it('is not vacuous: the router has the index switch the tests flip', () => {
+    expect('useIndex' in new Router()).toBe(true);
+    expect((make(true) as unknown as { useIndex: boolean }).useIndex).toBe(true);
+  });
+
   it('is not vacuous: the table reaches many different layers', () => {
     const seen = new Set<string>();
     for (const path of paths) for (const l of visit(rest, 'GET', path)) seen.add(l.split('{')[0]!);
@@ -281,6 +286,9 @@ describe('Router lookup order: pinned sequences', () => {
       'final:404',
       'body:Cannot GET /api/Key',
     ]);
+    // The Kelvin sign lowercases to an ASCII 'k', but the route regex has no `u` flag, so it never
+    // matches the literal: the index may offer the route, the matcher must still refuse it.
+    expect(both(build, 'GET', '/api/Key')).toEqual(['final:404', 'body:Cannot GET /api/Key']);
     expect(both(build, 'GET', '/api/$dollar')).toEqual([
       'dollar{}',
       'final:404',
@@ -340,6 +348,68 @@ describe('Router lookup order: registration while serving', () => {
       'body:Cannot GET /api/a',
     ]);
     expect(during(true)).toEqual(linear);
+  });
+
+  // An async handler that adds a route and resumes after an await, with two requests waiting in it.
+  const inFlight = async (indexed: boolean) => {
+    const log: string[] = [];
+    const router = make(indexed);
+    const h = handlers(log);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const send = (path: string) =>
+      new Promise<void>((resolve) => {
+        const res: any = {
+          headersSent: false,
+          status: (code: number) => (log.push(`final:${code}`), res),
+          type: () => res,
+          send: (body: string) => (log.push(`body:${body}`), resolve(), res),
+          end: () => res,
+        };
+        router.dispatch({ method: 'GET', path, params: {} } as any, res);
+      });
+    router.get('/api/a', h('a'));
+    router.get('/api/:x', async (req: any, _res: any, next: () => void) => {
+      log.push(`wait:${req.path}`);
+      await gate;
+      if (req.path === '/api/a') {
+        router.get('/api/a', h('added-a'));
+        router.get('/api/b', h('added-b'));
+        router.use('/api', h('added-use'));
+      }
+      next();
+    });
+    router.get('/api/b', h('b'));
+    const waiting = Promise.all([send('/api/a'), send('/api/b')]);
+    release();
+    await waiting;
+    await send('/api/b');
+    return log;
+  };
+
+  it('visits routes added by an async handler after an await, with two requests in flight', async () => {
+    const linear = await inFlight(false);
+    expect(linear).toEqual([
+      'a{}',
+      'wait:/api/a',
+      'wait:/api/b',
+      'added-a{}',
+      'added-use{}',
+      'final:404',
+      'body:Cannot GET /api/a',
+      'b{}',
+      'added-b{}',
+      'added-use{}',
+      'final:404',
+      'body:Cannot GET /api/b',
+      'wait:/api/b',
+      'b{}',
+      'added-b{}',
+      'added-use{}',
+      'final:404',
+      'body:Cannot GET /api/b',
+    ]);
+    expect(await inFlight(true)).toEqual(linear);
   });
 });
 
