@@ -117,6 +117,10 @@ These behave the same as on Express, so a migration neither adds nor removes the
 
 Nest reads `req.raw` as a Node `IncomingMessage` for SSE. The Web `Request` is exposed as `req.native` instead.
 
+## `app.close()` drains for a limited time
+
+`app.close()` waits for in-flight requests (an open SSE stream, a long poll) only up to `serve.shutdownTimeout` (10 s by default) and then drops them, while Node and Express wait without limit; raise the option to wait longer.
+
 ## No supertest
 
 It needs a Node `http.Server`. Use [`adapter.fetch()`](../testing/).
