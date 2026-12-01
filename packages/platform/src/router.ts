@@ -105,6 +105,11 @@ function tagDecodeError(e: unknown): unknown {
   return e;
 }
 
+/** A layer added since the request started may sit anywhere: drop the index, walk them all. */
+function liveOrder(order: number[] | null, current: number, started: number): number[] | null {
+  return order && current !== started ? null : order;
+}
+
 function hasLongParam(params: Record<string, unknown>, maxParamLength: number): boolean {
   return Object.values(params).some((v) => typeof v === 'string' && v.length > maxParamLength);
 }
@@ -328,7 +333,7 @@ export class Router {
 
     const next: NextFunction = (err?: unknown) => {
       // A layer added since this request started may sit anywhere after `index`: walk them all.
-      if (order && this.version !== version) order = null;
+      order = liveOrder(order, this.version, version);
       while (order ? pos < order.length : index < layers.length) {
         if (order) index = order[pos++]!;
         const layer = layers[index++]!;
