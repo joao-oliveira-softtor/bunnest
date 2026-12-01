@@ -63,10 +63,63 @@ Middleware that mounts Express sub-routers, rewrites `req.url`, or reaches into 
 | `multer` | import `FileInterceptor` & co. from `@softtor/bunnest-platform` and `bun add multer`; see [File upload](../file-upload/) |
 | `helmet` | Nest 12's `app.useSecurityHeaders()` |
 
-## 5. Tests
+## 5. Uploads
+
+Change the import and install multer; the rest of the controller stays as it is. Without `multer` the app does not start, and the error tells you what to install: `FileInterceptor needs the "multer" package: bun add multer`.
+
+```diff
+- import { FileInterceptor } from '@nestjs/platform-express';
++ import { FileInterceptor } from '@softtor/bunnest-platform';
+```
+
+```bash
+bun add multer
+```
+
+See [File upload](../file-upload/).
+
+## 6. Express settings with `app.set`
+
+`trust proxy`, `query parser`, `strict routing` and `case sensitive routing` work, plus `views` and `view engine`; any other key logs a warning and does nothing. `'extended'` needs `qs` (`bun add qs`), and without it the app fails at startup with `app.set('query parser', 'extended') needs the "qs" package: bun add qs`. The two routing settings only take effect before the first route is registered, so set them before `app.listen()`.
+
+```ts
+app.set('trust proxy', 1);
+app.set('query parser', 'extended'); // bun add qs
+app.set('strict routing', true);
+await app.listen(3000);
+```
+
+See [Configuration](../configuration/).
+
+## 7. `res.sendFile()` and `res.download()`
+
+They work as in Express: `root`, ranges, `ETag` and `304`.
+
+```ts
+@Get('files/:name')
+file(@Param('name') name: string, @Res() res: BunResponse) {
+  res.sendFile(name, { root: '/srv/files' });
+}
+```
+
+One difference: a missing file answers `404 Not Found` without the absolute path that Express puts in the error message. See [Differences from Express](../differences-from-express/#ressendfile-errors-and-callback) and [Static files and views](../static-files-and-views/).
+
+## 8. `express-session` and `compression`
+
+Both are plain Express middleware and work unchanged with `app.use(...)`; nothing to migrate.
+
+```ts
+import compression from 'compression';
+import session from 'express-session';
+
+app.use(compression());
+app.use(session({ secret: 'change-me', resave: false, saveUninitialized: false }));
+```
+
+## 9. Tests
 
 supertest needs a Node `http.Server`. Use the in-process `adapter.fetch()` instead, see [Testing without a port](../testing/).
 
-## 6. Things that behave slightly differently
+## 10. Things that behave slightly differently
 
 See [Differences from Express](../differences-from-express/). The short list: simple query-string parsing, `Buffer` return values sent as bytes, and route order that is first-match like Express.

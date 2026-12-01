@@ -81,6 +81,13 @@ Six limits of `Bun.serve()` show up when a handler streams (measured on Bun 1.4.
 - **Long streams lose Content-Length.** Bun drops `Content-Length` on a streamed body that is still open when sent and uses chunked.
 - **HEAD without a known length says `Content-Length: 0`.** Bun adds it to any body-less answer; Node leaves it out. Give a `StreamableFile` its `length` when you know it.
 
+## Same as Express: known risks
+
+These behave the same as on Express, so a migration neither adds nor removes them.
+
+- A symlink inside a static folder that points outside it is followed and served. Keep symlinks out of public folders. See [Static files and views](../static-files-and-views/).
+- An upload cut halfway can leave a partial file on disk with multer's `diskStorage`. Sweep the destination folder on a schedule. See [File upload](../file-upload/#limits).
+
 ## `req.raw` does not exist
 
 Nest reads `req.raw` as a Node `IncomingMessage` for SSE. The Web `Request` is exposed as `req.native` instead.
