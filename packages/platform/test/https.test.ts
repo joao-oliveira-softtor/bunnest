@@ -75,3 +75,42 @@ describe('httpsOptions', () => {
     expect(outcome).not.toBe(200);
   });
 });
+
+describe('httpsOptions client certificates', () => {
+  let t: TestApp;
+  let pair: { key: string; cert: string };
+  beforeAll(async () => {
+    pair = await selfSigned();
+    t = await bootstrap(RootModule, {
+      app: {
+        httpsOptions: { ...pair, ca: pair.cert, requestCert: true, rejectUnauthorized: true },
+      },
+    });
+  });
+  afterAll(() => t.close());
+
+  it('rejects a client that presents no certificate', async () => {
+    const url = t.url.replace(/^https:\/\/[^:/]+/, 'https://localhost') + '/';
+    const init = { tls: { ca: pair.cert } } as RequestInit;
+    expect(
+      await fetch(url, init).then(
+        (r) => r.status,
+        (e: Error) => e,
+      ),
+    ).toBeInstanceOf(Error);
+  });
+
+  it('accepts a client whose certificate the CA signed', async () => {
+    const url = t.url.replace(/^https:\/\/[^:/]+/, 'https://localhost') + '/';
+    const init = { tls: { ca: pair.cert, ...pair } } as RequestInit;
+    expect((await fetch(url, init)).status).toBe(200);
+  });
+});
+
+describe('httpsOptions without key and cert', () => {
+  it('refuses to boot plain HTTP when only pfx is given', async () => {
+    await expect(bootstrap(RootModule, { app: { httpsOptions: { pfx: 'x' } } })).rejects.toThrow(
+      /key and cert/,
+    );
+  });
+});

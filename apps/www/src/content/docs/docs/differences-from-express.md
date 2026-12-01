@@ -18,6 +18,10 @@ png() { return Buffer.from(...); }
 
 sends `application/octet-stream` bytes. Express JSON-encodes a Buffer as `{"type":"Buffer","data":[...]}`, which nobody wants.
 
+## `httpsOptions` forwards only what Bun's TLS accepts
+
+`key`, `cert`, `ca`, `passphrase`, `requestCert`, `rejectUnauthorized`, `ciphers`, `serverName`, `ALPNProtocols` and the other `TLSOptions` of `Bun.serve` are passed through. Everything else is ignored with a warning: `pfx`, `minVersion`, `maxVersion`, `crl`, `ecdhCurve`, `honorCipherOrder`, `SNICallback` and so on. Bun cannot boot TLS from `pfx` alone (it would silently serve plain HTTP), so the adapter throws at startup when `httpsOptions` has no `key` and `cert`. Convert a `.pfx` to PEM files first.
+
 ## Route order is first-match
 
 Exactly like Express, and unlike Fastify. A `@Get(':id')` declared above `@Get('live')` shadows it. Declare parameterized routes after their static siblings, or use Nest's `specificity` route resolution.

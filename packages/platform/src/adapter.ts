@@ -48,6 +48,24 @@ type OnResponseHook = (req: BunRequest, res: BunResponse) => unknown;
  * await app.listen(3000);
  * ```
  */
+/** The keys of bun-types `TLSOptions`: the only `httpsOptions` Bun's TLS understands. */
+const BUN_TLS_OPTIONS = new Set([
+  'key',
+  'cert',
+  'ca',
+  'passphrase',
+  'dhParamsFile',
+  'serverName',
+  'lowMemoryMode',
+  'rejectUnauthorized',
+  'requestCert',
+  'secureOptions',
+  'ALPNProtocols',
+  'ciphers',
+  'clientRenegotiationLimit',
+  'clientRenegotiationWindow',
+]);
+
 export class BunAdapter extends AbstractHttpAdapter<
   BunHttpServer,
   BunRequest,
@@ -108,13 +126,22 @@ export class BunAdapter extends AbstractHttpAdapter<
     const serve: BunServeOptions = { ...this.adapterOptions.serve };
     if (options?.httpsOptions) {
       const https = options.httpsOptions as Record<string, unknown>;
-      serve.tls = {
-        key: https.key as string,
-        cert: https.cert as string,
-        ca: https.ca as string,
-        passphrase: https.passphrase as string,
-        ...serve.tls,
-      };
+      const tls: Record<string, unknown> = {};
+      const ignored: string[] = [];
+      for (const [name, value] of Object.entries(https)) {
+        if (value === undefined) continue;
+        if (BUN_TLS_OPTIONS.has(name)) tls[name] = value;
+        else ignored.push(name);
+      }
+      if (ignored.length) {
+        this.logger.warn(`httpsOptions ignored, Bun's TLS does not support: ${ignored.join(', ')}`);
+      }
+      serve.tls = { ...tls, ...serve.tls } as BunServeOptions['tls'];
+      const final = serve.tls as Record<string, unknown> | undefined;
+      // Bun.serve silently boots plain HTTP when the key or cert is missing (e.g. only `pfx`).
+      if (!final?.key || !final?.cert) {
+        throw new Error('httpsOptions needs both key and cert: Bun does not support pfx.');
+      }
     }
     this.httpServer = new BunHttpServer(this.fetch, serve);
     // Nest's ws and Socket.IO adapters wait for Node's 'upgrade' event, which Bun.serve never
