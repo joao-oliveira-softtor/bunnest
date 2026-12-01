@@ -27,7 +27,8 @@ import {
   Subscription,
 } from '@nestjs/graphql';
 import type { YogaDriverConfig } from '@graphql-yoga/nestjs';
-import { BunAdapter } from '@softtor/bunnest-platform';
+import { BunAdapter, type BodyParserOptions, type ParserType } from '@softtor/bunnest-platform';
+
 import { GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql';
 import { map } from 'rxjs';
 import { BunYogaDriver } from '../src/yoga.js';
@@ -164,6 +165,16 @@ async function boot(options?: Partial<YogaDriverConfig>, globalPrefix?: string) 
   return app;
 }
 
+async function bootParsed(parser: [ParserType, BodyParserOptions]) {
+  const app = await NestFactory.create(appModule(), new BunAdapter(), {
+    logger: false,
+    bodyParser: false,
+  });
+  (app.getHttpAdapter() as BunAdapter).useBodyParser(parser[0], false, parser[1]);
+  await app.init();
+  return app;
+}
+
 function send(app: { getHttpAdapter: () => unknown }, path: string, init?: RequestInit) {
   return (app.getHttpAdapter() as BunAdapter).fetch(new Request(`http://localhost${path}`, init));
 }
@@ -289,6 +300,65 @@ describe('BunYogaDriver', () => {
       const res = await send(app, '/graphql', { headers: { accept: 'text/html' } });
       expect(res.status).toBe(200);
       expect(await res.text()).toContain('<title>Yoga GraphiQL</title>');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('keeps the response headers Yoga sets', async () => {
+    const r = await send(await boot(), '/graphql', post('{ hello }'));
+    expect(r.headers.get('content-type')).toContain('application/json');
+  });
+
+  it('does not serve GraphiQL when graphiql is false', async () => {
+    const app = await boot({ graphiql: false });
+    try {
+      const res = await send(app, '/graphql', { headers: { accept: 'text/html' } });
+      expect(await res.text()).not.toContain('GraphiQL');
+    } finally {
+      await app.close();
+    }
+  });
+
+  // The body parser has consumed the stream, so the driver rebuilds the Request for Yoga.
+  describe.each([
+    ['text', 'a string'],
+    ['raw', 'a Buffer'],
+  ] as const)('with the %s body parser', (kind, what) => {
+    it(`forwards ${what} body to Yoga`, async () => {
+      const app = await bootParsed([kind, { type: 'application/json' }]);
+      try {
+        const res = await send(app, '/graphql', post('{ hello }'));
+        expect(await res.json()).toEqual({ data: { hello: 'world' } });
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
+  it('sends a parsed form body to Yoga as JSON when the request has no content-type', async () => {
+    const app = await bootParsed(['urlencoded', { type: () => true }]);
+    try {
+      const res = await send(app, '/graphql', {
+        method: 'POST',
+        body: new TextEncoder().encode('query=%7B+hello+%7D'),
+      });
+      expect(await res.json()).toEqual({ data: { hello: 'world' } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('forwards an empty parsed JSON object as no body', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).errors[0].message).toBe('POST body sent invalid JSON.');
     } finally {
       await app.close();
     }
