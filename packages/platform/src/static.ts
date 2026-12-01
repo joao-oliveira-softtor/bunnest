@@ -86,7 +86,7 @@ export function serveStatic(root: string, options: StaticOptions = {}): RequestH
       if (redirect && !req.path.endsWith('/')) {
         return res.redirect(
           301,
-          `${req.path}/${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`,
+          `${req.path.replace(/^\/{2,}/, '/')}/${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`,
         );
       }
       filePath = join(filePath, index);
