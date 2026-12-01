@@ -75,6 +75,8 @@ export class BunHttpServer extends EventEmitter {
   /** The live `Bun.serve()` instance once listening. */
   bun: Server<unknown> | null = null;
   private unixPath: string | null = null;
+  /** Bun reports `localhost` when no hostname is given, but then listens on every interface. */
+  private host = '0.0.0.0';
   private closing = false;
   /** Set once shutdown starts, graceful or forced; unlike `closing`, it never adds headers. */
   private draining = false;
@@ -139,6 +141,7 @@ export class BunHttpServer extends EventEmitter {
       callback ? callback(err) : this.emit('error', err);
       return this;
     }
+    this.host = hostname ?? '0.0.0.0';
     const { shutdownTimeout: _shutdownTimeout, ...serveOptions } = this.options;
     const websocket = this.upgradeHook && this.dispatcher(this.upgradeHook.websocket);
     const base = {
@@ -192,7 +195,7 @@ export class BunHttpServer extends EventEmitter {
   address(): ServerAddress | string | null {
     if (!this.bun) return null;
     if (this.unixPath) return this.unixPath;
-    const address = this.bun.hostname ?? '0.0.0.0';
+    const address = this.host;
     return { address, family: address.includes(':') ? 'IPv6' : 'IPv4', port: this.bun.port ?? 0 };
   }
 

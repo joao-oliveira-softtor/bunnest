@@ -1,6 +1,9 @@
 import 'reflect-metadata';
 import type { NestApplicationOptions, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { BunAdapter, type BunAdapterOptions, type NestBunApplication } from '../src/index.js';
 
 export interface TestApp {
@@ -61,3 +64,27 @@ export const jsonInit = (
   headers: { 'content-type': 'application/json', ...headers },
   body: JSON.stringify(body),
 });
+
+/** A throwaway self-signed certificate, generated per run so no key is ever committed. */
+export async function selfSigned(): Promise<{ key: string; cert: string }> {
+  const dir = await mkdtemp(join(tmpdir(), 'bunnest-tls-'));
+  const key = join(dir, 'key.pem');
+  const cert = join(dir, 'cert.pem');
+  const args = [
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-days',
+    '1',
+    '-subj',
+    '/CN=localhost',
+  ];
+  const { exitCode, stderr } = Bun.spawnSync(['openssl', ...args, '-keyout', key, '-out', cert], {
+    stdout: 'ignore',
+    stderr: 'pipe',
+  });
+  if (exitCode !== 0) throw new Error(`openssl failed: ${stderr.toString()}`);
+  return { key: await readFile(key, 'utf8'), cert: await readFile(cert, 'utf8') };
+}
