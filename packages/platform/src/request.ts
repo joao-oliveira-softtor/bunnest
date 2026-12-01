@@ -309,7 +309,7 @@ function hostOf(url: string): string {
 export function stripPort(host: string): string {
   if (host.startsWith('[')) {
     const end = host.indexOf(']');
-    return end === -1 ? host : host.slice(1, end);
+    return end === -1 ? host : host.slice(0, end + 1);
   }
   const idx = host.indexOf(':');
   return idx === -1 ? host : host.slice(0, idx);
