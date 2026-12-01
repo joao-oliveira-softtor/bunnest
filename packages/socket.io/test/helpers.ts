@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import type { Type } from '@nestjs/common';
+import { Module, type NestApplicationOptions, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
   BunAdapter,
@@ -66,5 +66,42 @@ export async function until(condition: () => boolean): Promise<void> {
   for (let i = 0; i < 50; i++) {
     if (condition()) return;
     await Bun.sleep(5);
+  }
+}
+
+/**
+ * Boots an app the way the official NestJS specs do (`Test.createTestingModule({ providers,
+ * controllers })`), on `BunAdapter` and `BunIoAdapter(app.getHttpServer())`, on a free port.
+ */
+export async function startApp(
+  { providers = [], controllers = [] }: { providers?: any[]; controllers?: Type<unknown>[] },
+  appOptions: NestApplicationOptions = {},
+  platformOptions: BunAdapterOptions = {},
+): Promise<IoTestApp> {
+  @Module({ providers, controllers })
+  class TestModule {}
+  const app = await NestFactory.create<NestBunApplication>(
+    TestModule,
+    new BunAdapter(platformOptions),
+    {
+      logger: false,
+      ...appOptions,
+    },
+  );
+  app.useWebSocketAdapter(new BunIoAdapter(app.getHttpServer()));
+  await app.listen(0);
+  return { app, url: await app.getUrl(), close: () => app.close() };
+}
+
+/** Retries `assertion` until it stops throwing (the `vi.waitFor` of the official specs). */
+export async function waitFor(assertion: () => void, timeout = 1000): Promise<void> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    try {
+      return assertion();
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await Bun.sleep(10);
+    }
   }
 }
