@@ -110,26 +110,40 @@ const REDIRECT_TYPES = ['text/plain', 'text/html'];
 
 /**
  * The type `res.redirect()` answers in for an Accept header, as Express's `res.format()`
- * with `text` and `html`: highest q first, then the order of the header. Undefined: neither.
- * shortcut: no parameters or `+suffix` types, as the two candidates need none.
+ * with `text` and `html` (the `accepts` package): highest q, then the most specific range
+ * (exact type, `type/*`, `*\/*`), then the order in the header, then the candidate order.
+ * Undefined: neither. A range with a parameter other than q, or a q that is not > 0, never matches.
  */
 export function negotiateRedirectType(accept: string | undefined): string | undefined {
-  const entries = (accept?.trim() ? accept : '*/*').split(',').map((part, index) => {
+  const entries = (accept === undefined ? '*/*' : accept).split(',').map((part, index) => {
     const [range = '', ...params] = part.trim().toLowerCase().split(';');
-    const q = params.map((p) => /^\s*q=([\d.]+)/.exec(p)?.[1]).find(Boolean);
-    return { range: range.trim(), q: q === undefined ? 1 : Number(q), index };
+    let q = 1;
+    let extra = false;
+    for (const p of params) {
+      const [key, value = ''] = p.split('=').map((x) => x.trim());
+      if (key === 'q') {
+        q = parseFloat(value);
+        break;
+      }
+      extra = true;
+    }
+    return { range: range.trim(), q, extra, index };
   });
-  const matches = (range: string, type: string) =>
-    range === '*/*' ||
-    range === type ||
-    (range.endsWith('/*') && type.startsWith(range.slice(0, -1)));
+  const specificity = (range: string, type: string) =>
+    range === type ? 6 : range === `${type.split('/')[0]}/*` ? 4 : range === '*/*' ? 0 : -1;
   return REDIRECT_TYPES.map((type, order) => {
     const hit = entries
-      .filter((e) => matches(e.range, type))
-      .sort((a, b) => b.range.length - a.range.length)[0];
+      .map((e) => ({ ...e, s: e.extra ? -1 : specificity(e.range, type) }))
+      .filter((e) => e.s >= 0 && e.q > 0)
+      .sort((a, b) => b.s - a.s || b.q - a.q || a.index - b.index)[0];
     return { type, order, hit };
   })
-    .filter((c) => c.hit && c.hit.q > 0)
-    .sort((a, b) => b.hit!.q - a.hit!.q || a.hit!.index - b.hit!.index || a.order - b.order)[0]
-    ?.type;
+    .filter((c) => c.hit)
+    .sort(
+      (a, b) =>
+        b.hit!.q - a.hit!.q ||
+        b.hit!.s - a.hit!.s ||
+        a.hit!.index - b.hit!.index ||
+        a.order - b.order,
+    )[0]?.type;
 }

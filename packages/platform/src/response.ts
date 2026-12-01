@@ -271,11 +271,18 @@ export class BunResponse extends Writable {
 
   override _final(callback: (error?: Error | null) => void): void {
     if (this.mode === 'streaming') {
-      try {
-        this.controller?.close();
-      } catch {
-        // stream already cancelled by the client
-      }
+      const controller = this.controller;
+      const close = () => {
+        try {
+          controller?.close();
+        } catch {
+          // stream already cancelled by the client
+        }
+      };
+      // Bun sends Content-Length for a stream that ends in the turn it was written, and drops
+      // the Transfer-Encoding the handler asked for
+      if (this.hasHeader('Transfer-Encoding')) setImmediate(close);
+      else close();
       this.controller = null;
     } else {
       const body =

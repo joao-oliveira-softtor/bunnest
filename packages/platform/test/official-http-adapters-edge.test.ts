@@ -249,10 +249,11 @@ describe('Reserved characters in the text of routes', () => {
   });
 
   it.each(['/avatars/alice-avatar%402x.png', '/skus/42-color%3Dred', '/discounts/100%25'])(
-    'should answer "%s" with 404, as Express',
+    'should run the middleware of the route that serves "%s"',
     async (path) => {
       const res = await request(t).get(path);
 
+      // Express matches the text of its routes in the path as sent, so it answers 404
       expect(res.status).toBe(404);
     },
   );
@@ -284,6 +285,15 @@ describe('Replies with a Transfer-Encoding set with @Header()', () => {
     expect(res.headers['transfer-encoding']).toBe('chunked');
     expect(res.headers['content-length']).toBeUndefined();
     expect(res.text).toBe('plain');
+  });
+
+  it('should leave out the Content-Length of a stream that has one', async () => {
+    const res = await request(t).get('/chunked/stream');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['transfer-encoding']).toBe('chunked');
+    expect(res.headers['content-length']).toBeUndefined();
+    expect(res.text).toBe('hello world');
   });
 });
 
@@ -347,4 +357,41 @@ describe('Redirects and res.send()', () => {
     expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
     expect(res.text).toBe(text);
   });
+});
+
+describe('res.redirect Accept negotiation (Express accepts parity)', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await bootstrap(ResponsesModule);
+  });
+
+  afterAll(() => t.close());
+
+  // the answers of the `accepts` package with ['text/plain', 'text/html'] (Express res.format)
+  it.each([
+    ['*/*, text/html', 'text/html'],
+    ['text/*, text/html', 'text/html'],
+    ['text/*;q=0.9, text/html;q=0.9', 'text/html'],
+    ['text/html, text/plain', 'text/html'],
+    ['text/plain;q=0.5, text/html', 'text/html'],
+    ['text/plain;q=0.8, text/*;q=0.8', 'text/plain'],
+    ['text/*', 'text/plain'],
+    ['*/*', 'text/plain'],
+  ])('should answer Accept "%s" in %s', async (accept, type) => {
+    const res = await request(t).get('/redirect').set('accept', accept);
+
+    expect(res.headers['content-type']).toStartWith(type);
+  });
+
+  it.each(['text/html;level=1', 'text/html;q=abc', 'text/html;q=0', 'image/png', ''])(
+    'should answer Accept "%s" with an empty body, as it matches neither type',
+    async (accept) => {
+      const res = await request(t).get('/redirect').set('accept', accept);
+
+      expect(res.status).toBe(302);
+      expect(res.headers.vary).toBe('Accept');
+      expect(res.text).toBe('');
+    },
+  );
 });
