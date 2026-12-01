@@ -227,7 +227,13 @@ export class BunAdapter extends AbstractHttpAdapter<
         string,
         unknown
       >[];
-      if (!items.length || !items.every((i) => present(i?.key) && present(i?.cert))) {
+      if (
+        !items.length ||
+        !items.every(
+          (i) =>
+            (present(i?.key) || present(i?.keyFile)) && (present(i?.cert) || present(i?.certFile)),
+        )
+      ) {
         throw new Error('httpsOptions needs both key and cert: Bun does not support pfx.');
       }
     }

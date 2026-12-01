@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Controller, Get, Module, Req } from '@nestjs/common';
 import type { BunRequest } from '../src/index.js';
 import { bootstrap, selfSigned, type TestApp } from './helpers.js';
@@ -107,6 +110,26 @@ describe('adapter serve.tls as an array', () => {
     const t = await bootstrap(RootModule, {
       adapter: { serve: { tls: [{ ...pair, serverName: 'localhost' }] } as never },
       app: { httpsOptions: { pfx: 'x' } },
+    });
+    try {
+      expect(t.url).toStartWith('https://');
+      expect((await t.fetch('/', insecure)).status).toBe(200);
+    } finally {
+      await t.close();
+    }
+  });
+});
+
+describe('adapter serve.tls with keyFile and certFile', () => {
+  it('boots HTTPS from PEM files on disk', async () => {
+    const pair = await selfSigned();
+    const dir = await mkdtemp(join(tmpdir(), 'bunnest-tls-files-'));
+    const keyFile = join(dir, 'key.pem');
+    const certFile = join(dir, 'cert.pem');
+    await writeFile(keyFile, pair.key);
+    await writeFile(certFile, pair.cert);
+    const t = await bootstrap(RootModule, {
+      adapter: { serve: { tls: { keyFile, certFile } } as never },
     });
     try {
       expect(t.url).toStartWith('https://');
