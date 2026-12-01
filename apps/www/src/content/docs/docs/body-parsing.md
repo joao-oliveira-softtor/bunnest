@@ -5,7 +5,7 @@ description: Default parsers, limits, raw bodies, and adding text or binary pars
 
 ## Defaults
 
-JSON (`application/json` and `+json` types) and urlencoded bodies are parsed automatically, with a `100kb` limit, exactly like `@nestjs/platform-express`. Requests without a body, or with an unrecognized `Content-Type`, leave `req.body` undefined.
+JSON (`application/json` and `+json` types) and urlencoded bodies are parsed automatically, with a `100kb` limit, exactly like `@nestjs/platform-express`. Requests without a body, or with an unrecognized `Content-Type`, leave `req.body` undefined. A request with `Content-Length: 0` has a body, as in Express: JSON and urlencoded parse it as `{}`.
 
 - Invalid JSON → `400 Bad Request` with the parser message.
 - Top-level primitives (`"str"`, `42`) are rejected in strict mode, like body-parser.

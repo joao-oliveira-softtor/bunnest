@@ -319,7 +319,7 @@ export function hasBody(req: BunRequest): boolean {
   if ((built ? built['transfer-encoding'] : req.native.headers.get('transfer-encoding')) != null)
     return true;
   const len = built ? built['content-length'] : req.native.headers.get('content-length');
-  if (len != null) return !Number.isNaN(Number(len)) && Number(len) > 0;
+  if (len != null) return !Number.isNaN(Number(len)); // type-is: Content-Length: 0 is a body
   // In-process requests (adapter.fetch) carry no Content-Length; trust the Web Request.
   return req.native.body !== null;
 }
