@@ -19,6 +19,8 @@ export class ViewRenderer {
   private engine: ViewEngine | string | null = null;
   private readonly engines = new Map<string, ViewEngine>();
   private dirs: string[] = [resolve('views')];
+  /** The `views` setting as given, which Express hands to engines as `options.settings.views`. */
+  private viewsSetting: string | string[] = resolve('views');
 
   setEngine(engine: ViewEngineOption | string): void {
     this.engine = engine;
@@ -30,11 +32,16 @@ export class ViewRenderer {
     this.engines.set(extension, {
       extension,
       render: (file, data) =>
-        new Promise((ok, fail) => fn(file, data, (e, html) => (e ? fail(e) : ok(html ?? '')))),
+        new Promise((ok, fail) =>
+          fn(file, { settings: { views: this.viewsSetting }, ...data }, (e, html) =>
+            e ? fail(e) : ok(html ?? ''),
+          ),
+        ),
     });
   }
 
   setDirs(dirs: string | string[]): void {
+    this.viewsSetting = dirs;
     this.dirs = (Array.isArray(dirs) ? dirs : [dirs]).map((d) => resolve(d));
   }
 
@@ -55,8 +62,13 @@ export class ViewRenderer {
     const ext = engine.extension;
     const name = ext && !extname(view) ? `${view}.${ext}` : view;
     for (const dir of this.dirs) {
-      const file = join(dir, name);
-      if (await Bun.file(file).exists()) return engine.render(file, data);
+      // Express: `<view>.<ext>`, else `<view>/index.<ext>`
+      for (const file of [
+        join(dir, name),
+        join(dir, view, `index${ext ? `.${ext}` : extname(view)}`),
+      ]) {
+        if (await Bun.file(file).exists()) return engine.render(file, data);
+      }
     }
     throw new Error(`View "${view}" not found in ${this.dirs.join(', ')}`);
   }
