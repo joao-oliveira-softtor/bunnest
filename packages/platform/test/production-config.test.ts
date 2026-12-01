@@ -102,10 +102,11 @@ describe('adapter options combined as in a production app', () => {
         buf += c;
         if (buf.includes('\r\n')) {
           sock.destroy();
-          resolve(buf.split('\r\n')[0]);
+          resolve(buf.split('\r\n')[0] ?? '');
         }
       });
       sock.on('error', reject);
+      sock.on('close', () => reject(new Error('closed before status line')));
     });
     expect(statusLine).toMatch(/^HTTP\/1\.1 413\b/);
   });
