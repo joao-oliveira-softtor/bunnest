@@ -57,3 +57,26 @@ describe('@nestjs/serve-static', () => {
     expect(r.body).toEqual({ pong: true });
   });
 });
+
+describe('serveStatic setHeaders receiver', () => {
+  it('calls a function-style setHeaders with the options object as this', async () => {
+    const own = mkdtempSync(join(tmpdir(), 'bunnest-set-headers-'));
+    writeFileSync(join(own, 'app.js'), 'x');
+    const receivers: unknown[] = [];
+    const options = {
+      prefix: '/pub',
+      setHeaders(this: unknown) {
+        receivers.push(this);
+      },
+    };
+    const t = await bootstrap(AppModule, { configure: (app) => app.useStaticAssets(own, options) });
+    try {
+      expect((await t.fetch('/pub/app.js')).status).toBe(200);
+      expect(receivers).toHaveLength(1);
+      expect(receivers[0]).toBe(options);
+    } finally {
+      await t.close();
+      rmSync(own, { recursive: true, force: true });
+    }
+  });
+});

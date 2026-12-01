@@ -42,7 +42,8 @@ interface StaticConfig {
   redirect: boolean;
   dotfiles: 'allow' | 'deny' | 'ignore';
   extensions: string[];
-  setHeaders: StaticOptions['setHeaders'];
+  /** Called as a method of the user's options, as before the split (`this`). */
+  userOptions: StaticOptions;
   sendOptions: SendOptions;
 }
 
@@ -66,7 +67,7 @@ function normalizeOptions(root: string, options: StaticOptions): StaticConfig {
     redirect: options.redirect ?? true,
     dotfiles: options.dotfiles ?? 'ignore',
     extensions: options.extensions ?? [],
-    setHeaders: options.setHeaders,
+    userOptions: options,
     sendOptions: {
       etag: options.etag ?? true,
       lastModified: options.lastModified ?? true,
@@ -141,7 +142,7 @@ function respond(
   if (!info || !info.isFile()) {
     return config.fallthrough ? next() : res.status(404).type('txt').send('Not Found');
   }
-  config.setHeaders?.(res, filePath, info);
+  config.userOptions.setHeaders?.(res, filePath, info);
   if (!sendStat(req, res, filePath, info, config.sendOptions)) res.status(416).end();
 }
 
