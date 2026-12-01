@@ -24,7 +24,7 @@ The Web `Request` is `req.native`.
 Implements the `node:stream` Writable interface (Bun's native implementation; no Node runtime involved) and resolves into a Web `Response`. Two paths:
 
 - **Buffered.** `end(body)` with no prior `write()` collects the body and builds one fixed-length `Response`. This is every normal JSON reply.
-- **Streaming.** The first `write()`, `writeHead()` or `flushHeaders()` commits status and headers and hands Bun a `ReadableStream`; later writes are enqueued. Nest's SSE stream and `StreamableFile` call `stream.pipe(response)`, which is why the response must speak the Writable interface at all.
+- **Streaming.** The first `write()`, `writeHead()` or `flushHeaders()` commits status and headers and hands Bun a `ReadableStream`; later writes are enqueued, and once about 64 KiB is waiting for the client the write callback is held back, so `write()` returns `false` and the producer waits for `drain`. Nest's SSE stream and `StreamableFile` call `stream.pipe(response)`, which is why the response must speak the Writable interface at all.
 
 On top sits the Express surface: `status`, `set`, `json`, `send`, `redirect`, `cookie`, `sendFile`, `sendBunFile`, `render`.
 

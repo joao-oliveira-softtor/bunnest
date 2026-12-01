@@ -44,6 +44,8 @@ type HeaderValue = string | string[];
 type Mode = 'idle' | 'buffered' | 'streaming';
 
 const EMPTY_STATUSES = new Set([204, 205, 304]);
+/** Bytes queued for the socket before `_write` holds its callback (backpressure). */
+const STREAM_HWM = 64 * 1024;
 
 /**
  * Express-shaped response that implements the `node:stream` Writable
@@ -75,6 +77,8 @@ export class BunResponse extends Writable {
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   private resolveResponse!: (response: Response) => void;
   private fileBody: BunFile | null = null;
+  /** Callback of the last write, held until the socket has read what is queued. */
+  private pendingWrite: (() => void) | null = null;
 
   constructor(req: BunRequest) {
     super({ decodeStrings: true });
@@ -174,16 +178,23 @@ export class BunResponse extends Writable {
     if (this.committed) return;
     this.mode = 'streaming';
     this.req.watchAbort(); // a streaming producer must stop when the client goes away
-    const stream = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        this.controller = controller;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          this.controller = controller;
+        },
+        pull: () => {
+          this.releaseWrite();
+        },
+        cancel: () => {
+          this.controller = null;
+          this.releaseWrite();
+          this.req.markAborted();
+          if (!this.destroyed) this.destroy();
+        },
       },
-      cancel: () => {
-        this.controller = null;
-        this.req.markAborted();
-        if (!this.destroyed) this.destroy();
-      },
-    });
+      { highWaterMark: STREAM_HWM, size: (chunk) => chunk.byteLength },
+    );
     this.commit(this.isBodyless() ? null : stream);
   }
 
@@ -212,8 +223,18 @@ export class BunResponse extends Writable {
       } catch (error) {
         return callback(error as Error);
       }
+      // A full queue holds the callback, so the Writable fills up and the producer sees `false`
+      if (this.controller.desiredSize! <= 0 && !this.isBodyless()) this.pendingWrite = callback;
+      else callback();
+      return;
     }
     callback();
+  }
+
+  private releaseWrite(): void {
+    const callback = this.pendingWrite;
+    this.pendingWrite = null;
+    callback?.();
   }
 
   override _final(callback: (error?: Error | null) => void): void {
@@ -238,12 +259,23 @@ export class BunResponse extends Writable {
       try {
         // error() so a client sees an incomplete body, not a clean end, when the response is cut
         if (this.writableFinished) this.controller.close();
-        else this.controller.error(error ?? new Error('aborted'));
+        else {
+          // a turn later: error() drops a chunk Bun has taken but not yet written to the socket
+          const controller = this.controller;
+          setTimeout(() => {
+            try {
+              controller.error(error ?? new Error('aborted'));
+            } catch {
+              // already closed
+            }
+          }, 0);
+        }
       } catch {
         // already closed
       }
       this.controller = null;
     }
+    this.releaseWrite();
     if (!this.committed) {
       // Client went away before anything was sent; release the pending fetch.
       this.commit(null);

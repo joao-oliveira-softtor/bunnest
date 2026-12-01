@@ -34,6 +34,8 @@ report() {
 
 Nest pipes the Node stream into the response; the adapter forwards each chunk to the client as it arrives.
 
+A client that reads slowly slows the source down: once about 64 KiB is queued for the socket, `res.write()` returns `false` and the pipe pauses until the client catches up (`drain`).
+
 ## Manual streaming with `@Res()`
 
 ```ts
