@@ -1,5 +1,5 @@
 /**
- * Cut a release: bun run release <patch|minor|major|x.y.z> [--dry-run]
+ * Cut a release: bun run release <patch|minor|major|x.y.z[-pre]> [--dry-run]
  *
  * Bumps every public package in packages/* to the same new version, points the generator
  * at the new adapter (PLATFORM_VERSION, only when @softtor/create-bunnest is released too),
@@ -9,7 +9,12 @@
  */
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { bumpInternalDeps, releaseBlocker, releaseTarget } from './release-target.js';
+import {
+  bumpInternalDeps,
+  platformRange,
+  releaseBlocker,
+  releaseTarget,
+} from './release-target.js';
 
 const root = join(import.meta.dirname, '..');
 const args = process.argv.slice(2);
@@ -35,7 +40,7 @@ function run(...cmd: string[]): void {
 
 const parse = (version: string) => version.split('.').map(Number) as [number, number, number];
 
-if (!bump) fail('usage: bun run release <patch|minor|major|x.y.z> [--dry-run]');
+if (!bump) fail('usage: bun run release <patch|minor|major|x.y.z[-pre]> [--dry-run]');
 
 const packages: { file: string; json: { name: string; version: string; private?: boolean } }[] = [];
 for (const entry of await readdir(join(root, 'packages'), { withFileTypes: true })) {
@@ -58,7 +63,8 @@ const next =
       : bump === 'patch'
         ? `${major}.${minor}.${patch + 1}`
         : bump;
-if (!/^\d+\.\d+\.\d+$/.test(next)) fail(`"${bump}" is not patch, minor, major or x.y.z`);
+if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(next))
+  fail(`"${bump}" is not patch, minor, major or x.y.z[-pre]`);
 if (Bun.semver.order(next, current) <= 0) fail(`${next} is not newer than ${current}`);
 const tag = `${target.tagPrefix}${next}`;
 const blocker = releaseBlocker(
@@ -73,8 +79,6 @@ const blocker = releaseBlocker(
 );
 if (blocker) fail(blocker);
 
-const [nextMajor, nextMinor] = parse(next);
-const platformRange = `^${nextMajor}.${nextMinor}.0`;
 // The generator follows the new adapter only when it ships too; a private generator keeps
 // the range it has.
 const pinScaffold = packages.some((pkg) => pkg.json.name === '@softtor/create-bunnest');
@@ -87,7 +91,7 @@ if (pinScaffold && !pinned.test(scaffoldSource))
 for (const pkg of packages) console.log(`${pkg.json.name}  ${pkg.json.version} → ${next}`);
 console.log(
   pinScaffold
-    ? `PLATFORM_VERSION → ${platformRange}`
+    ? `PLATFORM_VERSION → ${platformRange(next)}`
     : 'PLATFORM_VERSION unchanged (@softtor/create-bunnest is private, not released)',
 );
 if (dryRun) {
@@ -107,7 +111,7 @@ for (const pkg of packages) {
 if (pinScaffold) {
   await writeFile(
     scaffold,
-    scaffoldSource.replace(pinned, `PLATFORM_VERSION = '${platformRange}'`),
+    scaffoldSource.replace(pinned, `PLATFORM_VERSION = '${platformRange(next)}'`),
   );
 }
 
