@@ -197,6 +197,27 @@ describe('body charsets', () => {
       expect(await (await post(`${form}; charset=utf-8`, body)).text()).toBe(expected);
     });
 
+    describe('parameter limit', () => {
+      const pairs = (n: number) => Array.from({ length: n }, (_, i) => `k${i}=v`).join('&');
+
+      it('answers 413 above 1000 pairs, as body-parser', async () => {
+        t = await useParser('urlencoded');
+        const res = await post(form, pairs(1001));
+        expect(res.status).toBe(413);
+        expect(await res.json()).toEqual({ statusCode: 413, message: 'too many parameters' });
+      });
+
+      it('accepts exactly 1000 pairs', async () => {
+        t = await useParser('urlencoded');
+        expect((await post(form, pairs(1000))).status).toBe(201);
+      });
+
+      it('counts before the charset sentinel is removed', async () => {
+        t = await useParser('urlencoded', { charsetSentinel: true });
+        expect((await post(form, pairs(1001))).status).toBe(413);
+      });
+    });
+
     it('should reject a defaultCharset other than utf-8 or iso-8859-1', async () => {
       t = await bootstrap(BodyParsersModule); // only so that afterEach has an app to close
       expect(() => createBodyParser('urlencoded', { defaultCharset: 'utf-16' })).toThrow(

@@ -223,7 +223,15 @@ function charsetOf(contentType: string | undefined): string | undefined {
 const UTF8_SENTINEL = 'utf8=%E2%9C%93';
 const ISO_SENTINEL = 'utf8=%26%2310003%3B';
 
+const PARAMETER_LIMIT = 1000;
+
 function decodeForm(bytes: Uint8Array, charset: string, options: BodyParserOptions): unknown {
+  // As body-parser: count '&' (0x26) before parsing, so the sentinel pair counts too
+  let count = 1;
+  for (let at = bytes.indexOf(0x26); at !== -1; at = bytes.indexOf(0x26, at + 1)) {
+    if (++count > PARAMETER_LIMIT)
+      throw new HttpError(413, 'too many parameters', 'parameters.too.many');
+  }
   if (!options.charsetSentinel && charset === 'utf-8')
     return parseQuery(decodeText(bytes, charset));
   // The sentinel is ASCII, so it is found in the bytes read as latin1 whatever the charset
