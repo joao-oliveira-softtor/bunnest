@@ -50,8 +50,7 @@ export function createBodyParser(
     throw new TypeError('option defaultCharset must be either utf-8 or iso-8859-1');
   }
 
-  const parser: RequestHandler = async (req, _res, next) => {
-    if (req.body !== undefined || !hasBody(req) || req.bodyUsed || !matches(req)) return next();
+  const read: RequestHandler = async (req, _res, next) => {
     try {
       const charset = charsetOf(req.headers['content-type']) || defaultCharset;
       // Rejected before the body is read, as body-parser does
@@ -68,6 +67,11 @@ export function createBodyParser(
     } catch (error) {
       next(error);
     }
+  };
+  // Plain function: early exits call next() without creating a promise.
+  const parser: RequestHandler = (req, res, next) => {
+    if (req.body !== undefined || !hasBody(req) || req.bodyUsed || !matches(req)) return next();
+    return read(req, res, next);
   };
   Object.defineProperty(parser, 'name', { value: `${kind}Parser` });
   return parser;
