@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { BunAdapter } from '../src/index.js';
 import { bootstrap, type TestApp } from './helpers.js';
 
 @Module({})
@@ -71,5 +72,14 @@ describe('static assets: byte ranges', () => {
   it('lets setHeaders override the maxAge Cache-Control', async () => {
     const r = await t.fetch('/hdr/video.bin');
     expect(r.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('static assets: options checked when mounting', () => {
+  it('rejects an invalid maxAge in useStaticAssets, not on the first request', () => {
+    const adapter = new BunAdapter();
+    expect(() => adapter.useStaticAssets(tmpdir(), { maxAge: 'banana' })).toThrow(
+      'Invalid maxAge: banana',
+    );
   });
 });

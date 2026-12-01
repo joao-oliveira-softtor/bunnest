@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import type { RequestHandler } from './router.js';
-import { sendStat } from './send.js';
+import { sendStat, toSeconds } from './send.js';
 
 export interface StaticOptions {
   /** URL prefix the files are mounted under, e.g. `/public`. */
@@ -39,6 +39,7 @@ export function serveStatic(root: string, options: StaticOptions = {}): RequestH
   const useEtag = options.etag ?? true;
   const useLastModified = options.lastModified ?? true;
   const dotfiles = options.dotfiles ?? 'ignore';
+  toSeconds(options.maxAge); // reject an invalid maxAge when mounting, not on the first request
 
   return async function staticHandler(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
