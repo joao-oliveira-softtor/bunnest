@@ -114,7 +114,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `compression` | ✅ `app.use(compression())`: gzip over the threshold, streamed `res.write()` bodies |
 | `express-session` | ✅ cookie session: login, restore, destroy |
 | `response-time` (and other `on-headers` middleware) | ✅ `X-Response-Time` on whole and streamed responses |
-| `@nestjs/graphql` | ⚠️ the stock `YogaDriver` and `ApolloDriver` refuse the `bun` platform; a small driver subclass works, unofficially ([GraphQL](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#graphql)). Mercurius ❌ (Fastify plugin) |
+| `@nestjs/graphql` | ✅ `BunYogaDriver` and `BunApolloDriver` from `@softtor/bunnest-graphql` ([GraphQL](https://joao-oliveira-softtor.github.io/bunnest/docs/graphql/)); no `graphql-ws`, no Apollo subscriptions. Mercurius ❌ (Fastify plugin) |
 | `@nestjs/serve-static` | ⚠️ works, SPA fallback included, but the module loads `express` (`express.static`) for this adapter, so `express` must be installed; without it, use `useStaticAssets` |
 | `@nestjs/platform-socket.io`, `@nestjs/platform-ws` | ❌ attach to a Node server (the adapter logs a warning when one does); use `BunWsAdapter` from `@softtor/bunnest-ws` and `BunIoAdapter` from `@softtor/bunnest-socket.io` instead |
 | `supertest` | ❌ use `adapter.fetch()` |
