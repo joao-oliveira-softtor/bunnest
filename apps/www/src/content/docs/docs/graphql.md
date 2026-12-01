@@ -5,10 +5,12 @@ description: GraphQL with @nestjs/graphql on Bun.serve, through BunYogaDriver an
 
 `@nestjs/graphql` on `@softtor/bunnest-platform`. The official Yoga and Apollo drivers refuse the `bun` platform; `@softtor/bunnest-graphql` ships a driver for each that runs on the adapter. Resolvers, guards, interceptors and the rest of Nest work unchanged.
 
+1.0 is in release candidate: until 1.0.0 is out, install with the `next` tag as shown (without it you get an older release candidate that does not match `@softtor/bunnest-platform@next`).
+
 Yoga:
 
 ```bash
-bun add @softtor/bunnest-graphql @nestjs/graphql graphql graphql-yoga @graphql-yoga/nestjs
+bun add @softtor/bunnest-graphql@next @nestjs/graphql graphql graphql-yoga @graphql-yoga/nestjs
 ```
 
 ```ts
@@ -22,7 +24,7 @@ GraphQLModule.forRoot<YogaDriverConfig>({ driver: BunYogaDriver, autoSchemaFile:
 Apollo:
 
 ```bash
-bun add @softtor/bunnest-graphql @nestjs/graphql graphql @apollo/server @nestjs/apollo
+bun add @softtor/bunnest-graphql@next @nestjs/graphql graphql @apollo/server @nestjs/apollo
 ```
 
 ```ts

@@ -34,7 +34,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
   | `@nestjs/platform-fastify` | 116k req/s | 92k req/s |
   | **`@softtor/bunnest-platform`** | **119k req/s** | **98k req/s** |
 
-  Raw `Bun.serve` with no framework does 157k on the same test. Apple M-series laptop, 64 connections, 3s runs, load generator in a separate process. Reproduce with `bun run bench` in the repo.
+  Raw `Bun.serve` with no framework does 157k on the same test. Apple M-series laptop, 64 connections, 3s runs, load generator in a separate process. Reproduce with `bun run bench` in the repo. Later runs on a VPS and under WSL (not bare metal) did not reproduce the lead over Fastify: there the difference with Fastify and with `@nestjs/platform-node` is within noise, while the lead over Express held and grew to about 1.5x.
 
 - **Web standards.** Requests are Web `Request`s, responses become Web `Response`s, files go out via `Bun.file()` with zero-copy `sendfile`.
 - **Testing without sockets.** `adapter.fetch(new Request(...))` runs a request through the full Nest pipeline in-process. No supertest, no port.

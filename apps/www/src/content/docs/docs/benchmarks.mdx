@@ -42,12 +42,16 @@ The same bench on Windows 11 Pro, outside WSL: Intel Core i7-12650H (10 cores, 1
 | adapter router, no Nest | 58,909 req/s | 2.18 ms | 50,877 req/s | 2.40 ms |
 | `Bun.serve`, no framework | 70,842 req/s | 1.44 ms | 63,938 req/s | 1.68 ms |
 
-The ordering matches the chart above, with smaller gaps: the Bun adapter leads Fastify by 6-7% on both routes. Ordinary desktop apps were left running during the runs, and the first run's first three adapters came in 40-75% lower than the other two runs, so read these as an ordering rather than a ceiling.
+The ordering matches the chart above, with smaller gaps: the Bun adapter leads Fastify by 6-7% on both routes in that run (see [Later measurements](#later-measurements)). Ordinary desktop apps were left running during the runs, and the first run's first three adapters came in 40-75% lower than the other two runs, so read these as an ordering rather than a ceiling.
+
+## Later measurements
+
+Three later measurements, all adapters again on the Bun runtime, one on a 6-vCPU VPS with `oha` and two under WSL, none on bare metal, did not reproduce the 3-7% lead over Fastify shown above. Against `@nestjs/platform-fastify` and `@nestjs/platform-node` the difference stayed within run-to-run noise, in both directions. The lead over Express held in every run and was larger than above: about 1.5x (1.35x to 1.7x depending on the run and route), and 2x to 2.5x with 240 routes registered. The chart and the table above stay as measured; new numbers will be published after a bare-metal run.
 
 ## Reading the numbers
 
 - The gap between raw `Bun.serve` and any adapter is Nest itself: DI resolution, the execution context, guards and pipes, exception mapping. Nothing an adapter can remove.
-- The gap between adapters is the platform layer: request and response objects, routing, body parsing. That is where the Bun adapter wins by avoiding `node:http` emulation.
+- The gap between adapters is the platform layer: request and response objects, routing, body parsing. That is where the Bun adapter gains on Express by avoiding `node:http` emulation.
 - The POST scenario exercises body parsing. An early version of the adapter read bodies through `body.getReader()` and managed 26k req/s; switching to `arrayBuffer()` for bodies with a `Content-Length` took it to 98k.
 
-Numbers vary by machine. The ordering has been stable across runs.
+Numbers vary by machine. The lead over Express has been stable across runs; the order among the Bun adapter, Fastify and `@nestjs/platform-node` has not.
