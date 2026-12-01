@@ -1,18 +1,26 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import 'reflect-metadata';
-import { type INestApplication } from '@nestjs/common';
+import {
+  Controller,
+  type INestApplication,
+  Module,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import * as nestExpress from '@nestjs/platform-express';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as bunPlatform from '../src/index.js';
 import { BunAdapter, FileInterceptor, MulterModule } from '../src/index.js';
 import { loadMulter } from '../src/multer/multer/multer.utils.js';
+import { bootstrap } from './helpers.js';
 import { createUploadModule, engineDir, type UploadApi } from './upload.module.js';
 
 function sourceFiles(dir: string): string[] {
@@ -845,5 +853,119 @@ describe('File upload: Express (multer) and Bun parity', () => {
       const res = await expectParity(post('/hash', (f) => f.append('nope', file('x', 'x.txt'))));
       expect(res.body.message).toBe('Unexpected file field - nope');
     });
+  });
+
+  describe('abuse', () => {
+    for (const evil of ['../../x.txt', '..\\..\\x.txt']) {
+      test(`stores a file named ${evil} only inside dest, under a generated name`, async () => {
+        const boundary = '----nestboundary';
+        await expectParity(
+          POST(
+            '/disk',
+            raw(
+              boundary,
+              `--${boundary}\r\n` +
+                `Content-Disposition: form-data; name="docs"; filename="${evil}"\r\n` +
+                'Content-Type: text/plain\r\n\r\nevil\r\n' +
+                `--${boundary}--\r\n`,
+            ),
+          ),
+        );
+        for (const name of names) {
+          const { dir } = apps[name];
+          const stored = readdirSync(dir);
+          expect(stored).toHaveLength(1);
+          expect(stored[0]).toMatch(/^[0-9a-f]{32}$/);
+          for (const up of ['../x.txt', '../../x.txt']) {
+            expect(existsSync(join(dir, up))).toBe(false);
+          }
+          expect(readdirSync(join(dir, '..')).filter((entry) => entry === 'x.txt')).toEqual([]);
+          rmSync(join(dir, stored[0]!));
+        }
+      });
+    }
+
+    test('answers 413 without running the handler above serve.maxRequestBodySize', async () => {
+      let ran = false;
+      @Controller()
+      class Capped {
+        @Post('up')
+        @UseInterceptors(FileInterceptor('f'))
+        up(@UploadedFile() _file: unknown) {
+          ran = true;
+          return {};
+        }
+      }
+      @Module({ controllers: [Capped] })
+      class CappedModule {}
+      const t = await bootstrap(CappedModule, { adapter: { serve: { maxRequestBodySize: 1024 } } });
+      try {
+        const res = await t.fetch(
+          '/up',
+          form((f) => f.append('f', file(new Uint8Array(4096), 'big.bin'))),
+        );
+        expect(res.status).toBe(413);
+        expect(ran).toBe(false);
+      } finally {
+        await t.close();
+      }
+    });
+
+    test('app.close() resolves quickly after a client dropped mid-upload', async () => {
+      const t = await boot('bun');
+      try {
+        const socket = connect(t.port, '127.0.0.1');
+        await once(socket, 'connect');
+        socket.write(
+          'POST /disk HTTP/1.1\r\nHost: 127.0.0.1\r\n' +
+            'Content-Type: multipart/form-data; boundary=----nestboundary\r\n' +
+            'Content-Length: 1000000\r\n\r\n' +
+            '------nestboundary\r\n' +
+            'Content-Disposition: form-data; name="docs"; filename="a.bin"\r\n' +
+            'Content-Type: application/octet-stream\r\n\r\npart',
+        );
+        await waitFor(() => expect(readdirSync(t.dir)).toHaveLength(1));
+        socket.destroy();
+        await waitFor(() => expect(readdirSync(t.dir)).toEqual([]));
+        const started = Date.now();
+        await t.app.close();
+        expect(Date.now() - started).toBeLessThan(2000);
+      } finally {
+        removeDirs(t.dir);
+      }
+    });
+  });
+});
+
+describe('MulterModule.registerAsync', () => {
+  test('applies the options of the factory', async () => {
+    @Controller()
+    class Plain {
+      @Post('up')
+      @UseInterceptors(FileInterceptor('f'))
+      up(@UploadedFile() uploaded: { size: number }) {
+        return { size: uploaded.size };
+      }
+    }
+    @Module({
+      imports: [MulterModule.registerAsync({ useFactory: () => ({ limits: { fileSize: 2 } }) })],
+      controllers: [Plain],
+    })
+    class AsyncModule {}
+    const t = await bootstrap(AsyncModule);
+    try {
+      const big = await t.fetch(
+        '/up',
+        form((f) => f.append('f', file('123', 'a.txt'))),
+      );
+      expect(big.status).toBe(413);
+      const ok = await t.fetch(
+        '/up',
+        form((f) => f.append('f', file('12', 'a.txt'))),
+      );
+      expect(await readBody(ok)).toEqual({ size: 2 });
+    } finally {
+      await t.close();
+    }
   });
 });
