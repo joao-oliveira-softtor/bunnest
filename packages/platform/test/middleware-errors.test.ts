@@ -179,17 +179,20 @@ describe('Errors from middleware', () => {
   it('does not run a filter again and again when its res.sendFile() fails', async () => {
     // Outside the repo: a path under a dot directory (.worktrees) is ignored like a dotfile, as in Express.
     const dir = mkdtempSync(join(tmpdir(), 'bunnest-'));
-    const page = join(dir, 'error.html');
-    writeFileSync(page, '<h1>not found</h1>'.repeat(1000));
-    const filter = new ErrorPageFilter(page);
-    t = await bootstrap(ErrorsModule, { configure: (app) => app.useGlobalFilters(filter) });
-    // A range that the error page cannot satisfy either
-    const res = await t.fetch('/missing', {
-      headers: { Range: 'bytes=99999-' },
-      signal: AbortSignal.timeout(2000),
-    });
-    rmSync(dir, { recursive: true, force: true });
-    expect(res.status).toBe(416);
-    expect(filter.calls).toBe(2);
+    try {
+      const page = join(dir, 'error.html');
+      writeFileSync(page, '<h1>not found</h1>'.repeat(1000));
+      const filter = new ErrorPageFilter(page);
+      t = await bootstrap(ErrorsModule, { configure: (app) => app.useGlobalFilters(filter) });
+      // A range that the error page cannot satisfy either
+      const res = await t.fetch('/missing', {
+        headers: { Range: 'bytes=99999-' },
+        signal: AbortSignal.timeout(2000),
+      });
+      expect(res.status).toBe(416);
+      expect(filter.calls).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
