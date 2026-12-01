@@ -51,6 +51,20 @@ type Verb = (typeof VERBS)[number];
  */
 export class Router {
   private readonly layers: Layer[] = [];
+  private readonly maxParamLength?: number;
+
+  constructor(options: { maxParamLength?: number } = {}) {
+    const { maxParamLength } = options;
+    if (
+      maxParamLength !== undefined &&
+      (typeof maxParamLength !== 'number' || !(maxParamLength >= 1))
+    ) {
+      throw new TypeError(
+        `Invalid maxParamLength: ${String(maxParamLength)} (expected a number greater than 0)`,
+      );
+    }
+    this.maxParamLength = maxParamLength;
+  }
 
   use(handler: RequestHandler): this;
   use(handler: ErrorRequestHandler): this;
@@ -106,6 +120,7 @@ export class Router {
     const { layers } = this;
     const method = req.method;
     const path = req.path;
+    const { maxParamLength } = this;
     let index = 0;
 
     const next: NextFunction = (err?: unknown) => {
@@ -128,6 +143,18 @@ export class Router {
             return next(decodeError);
           }
           if (!matched) continue;
+          // Only routes are limited (not middleware); a wildcard's array value is not. A route skipped
+          // for this alone leaves `paramTooLong` for the not-found handler to answer 414.
+          if (
+            layer.route &&
+            maxParamLength !== undefined &&
+            Object.values(matched.params ?? {}).some(
+              (v) => typeof v === 'string' && v.length > maxParamLength,
+            )
+          ) {
+            req.paramTooLong = true;
+            continue;
+          }
           req.params = matched.params ?? {};
           if (layer.route) req.route = layer.route;
         } else {

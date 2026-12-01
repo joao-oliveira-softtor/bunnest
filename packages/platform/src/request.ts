@@ -86,6 +86,8 @@ export class BunRequest extends Readable {
   readonly httpVersion = '1.1';
   readonly httpVersionMajor = 1;
   readonly httpVersionMinor = 1;
+  /** Set by the router when a route was skipped only because a parameter exceeded `maxParamLength`. */
+  paramTooLong?: boolean;
   aborted = false;
   complete = false;
   res?: BunResponse;

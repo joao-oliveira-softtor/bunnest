@@ -38,6 +38,11 @@ export interface BunAdapterOptions {
    * string or an array of IPs, CIDRs and `loopback`/`linklocal`/`uniquelocal`, or a `(addr, hop) => boolean`.
    */
   trustProxy?: boolean | string | string[] | ((addr: string, hop: number) => boolean);
+  /**
+   * Longest value a string route parameter may have (after decoding). A route whose parameter is longer
+   * does not match; if nothing else serves the request it is answered with 414. Default: no limit, as Express.
+   */
+  maxParamLength?: number;
   /** Default body limit for the built-in JSON/urlencoded parsers. Default `100kb`. */
   bodyLimit?: number | string;
 }
@@ -93,7 +98,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private onResponseHook?: OnResponseHook;
 
   constructor(options: BunAdapterOptions = {}) {
-    super(new Router());
+    super(new Router({ maxParamLength: options.maxParamLength }));
     this.adapterOptions = options;
     const { trustProxy } = options;
     this.trustProxy =
@@ -209,7 +214,12 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // Same rules the router uses to serve paths, so exclude() skips exactly the requests a route serves.
   getRouteMatchingOptions() {
-    return { caseSensitive: false, ignoreTrailingSlash: true };
+    const { maxParamLength } = this.adapterOptions;
+    return {
+      caseSensitive: false,
+      ignoreTrailingSlash: true,
+      ...(maxParamLength !== undefined && { maxParamLength }),
+    };
   }
 
   override setOnRequestHook(hook: OnRequestHook): void {
@@ -354,13 +364,17 @@ export class BunAdapter extends AbstractHttpAdapter<
     excludedRoutes: { path: string }[] = [],
   ): void {
     const normalized = this.normalizePrefix(prefix);
+    const notFound = ((req: BunRequest, res: BunResponse, next: NextFunction) =>
+      req.paramTooLong
+        ? next(new HttpException('Route parameter too long', HttpStatus.URI_TOO_LONG))
+        : (handler as RequestHandler)(req, res, next)) as RequestHandler;
     if (normalized) {
       this.registeredPrefixes.add(normalized);
-      this.router.use(normalized, handler as RequestHandler);
+      this.router.use(normalized, notFound);
       // Excluded routes sit outside the prefix; their unmatched methods need the same 404.
       // Core passes them without the leading slash ('health'), hence normalizePrefix.
       for (const { path } of excludedRoutes) {
-        this.router.use(this.normalizePrefix(path), handler as RequestHandler);
+        this.router.use(this.normalizePrefix(path), notFound);
       }
       return;
     }
@@ -368,7 +382,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       for (const registered of this.registeredPrefixes) {
         if (req.path === registered || req.path.startsWith(`${registered}/`)) return next();
       }
-      return (handler as RequestHandler)(req, res, next);
+      return notFound(req, res, next);
     });
   }
 
