@@ -26,6 +26,8 @@ export interface BodyParserOptions {
   charsetSentinel?: boolean;
   /** Urlencoded only, iso-8859-1 bodies: turn `&#N;` into the character with code `N`. */
   interpretNumericEntities?: boolean;
+  /** Urlencoded only: max `&`-separated pairs; more answer `413`. Default `1000`. */
+  parameterLimit?: number;
 }
 
 const DEFAULT_TYPES: Record<ParserType, string[]> = {
@@ -49,6 +51,13 @@ export function createBodyParser(
   if (kind === 'urlencoded' && !isFormCharset(defaultCharset)) {
     throw new TypeError('option defaultCharset must be either utf-8 or iso-8859-1');
   }
+  let parameterLimit = PARAMETER_LIMIT;
+  if (kind === 'urlencoded' && options.parameterLimit !== undefined) {
+    parameterLimit = options.parameterLimit;
+    if (Number.isNaN(parameterLimit) || parameterLimit < 1)
+      throw new TypeError('option parameterLimit must be a positive number');
+    if (Number.isFinite(parameterLimit)) parameterLimit |= 0;
+  }
 
   const read: RequestHandler = async (req, _res, next) => {
     try {
@@ -62,7 +71,7 @@ export function createBodyParser(
         throw unsupportedCharset(charset);
       const bytes = await readBody(req, limit);
       if (options.rawBody) req.rawBody = Buffer.from(bytes);
-      req.body = decode(kind, bytes, charset, strict, options);
+      req.body = decode(kind, bytes, charset, strict, options, parameterLimit);
       next();
     } catch (error) {
       next(error);
@@ -131,9 +140,10 @@ function decode(
   charset: string,
   strict: boolean,
   options: BodyParserOptions,
+  parameterLimit: number,
 ): unknown {
   if (kind === 'raw') return Buffer.from(bytes);
-  if (kind === 'urlencoded') return decodeForm(bytes, charset, options);
+  if (kind === 'urlencoded') return decodeForm(bytes, charset, options, parameterLimit);
   const text = decodeText(bytes, charset);
   switch (kind) {
     case 'text':
@@ -229,11 +239,16 @@ const ISO_SENTINEL = 'utf8=%26%2310003%3B';
 
 const PARAMETER_LIMIT = 1000;
 
-function decodeForm(bytes: Uint8Array, charset: string, options: BodyParserOptions): unknown {
+function decodeForm(
+  bytes: Uint8Array,
+  charset: string,
+  options: BodyParserOptions,
+  parameterLimit: number,
+): unknown {
   // As body-parser: count '&' (0x26) before parsing, so the sentinel pair counts too
   let count = 1;
   for (let at = bytes.indexOf(0x26); at !== -1; at = bytes.indexOf(0x26, at + 1)) {
-    if (++count > PARAMETER_LIMIT)
+    if (++count > parameterLimit)
       throw new HttpError(413, 'too many parameters', 'parameters.too.many');
   }
   if (!options.charsetSentinel && charset === 'utf-8')

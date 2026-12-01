@@ -52,10 +52,6 @@ Express sends any status, such as `res.status(600)`. Bun's `Response` rejects ev
 
 The `413` also closes the connection early: when a body is over `serve.maxRequestBodySize` (Bun answers, the adapter never sees it), Bun sends the `413` and closes the connection without reading the rest of the body. A client that is still uploading may see a connection reset (`ECONNRESET`/`EPIPE`) instead of the `413`. Express (body-parser) reads and discards the rest, so the client always gets the `413`. Keep a size check on the client before uploading, and treat a reset during a large upload as probably "too large" when you know the server limit (measured on Bun 1.4.5).
 
-## Urlencoded bodies are limited to 1000 parameters
-
-A urlencoded body with more than 1000 parameters answers `413` ("too many parameters"), as Express's default does. Unlike Express, the adapter has no `parameterLimit` option to raise it. Forms with more fields should send JSON or multipart.
-
 ## Byte ranges
 
 Bun answers `Range` requests on its own for any whole file sent with `Bun.file()`, so with `acceptRanges: false` the whole file goes out as a stream Bun does not slice: a request with `Range` gets the whole file with `200`, as in Express. A large file is sent `chunked`, without `Content-Length`, because Bun would otherwise answer the range itself; a small one that is read at once may still carry it (see "Streaming responses"). A range that cannot be satisfied gets `416` with `Content-Range: bytes */<size>` from `useStaticAssets`; Express's `serve-static` passes it on and, with `fallthrough`, ends in a 404. Several ranges in one request get the whole file with `200`, as in Express.
