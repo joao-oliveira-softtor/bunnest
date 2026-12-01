@@ -81,6 +81,14 @@ class AppController {
     return { ok: true };
   }
 
+  @Get('set-option')
+  setOption(@Res({ passthrough: true }) res: any, @Query('case') name: string) {
+    const [n, v, options] = OPTION_CASES[name]!;
+    // The Express-style `res.cookie()` of the raw response; Nest's `setCookie()` validates on its own.
+    res.cookie(n, v, options);
+    return { ok: true };
+  }
+
   @Get('set-custom')
   setCustom(
     @Res({ passthrough: true }) res: unknown,
@@ -100,6 +108,18 @@ class AppController {
     return { ok: true };
   }
 }
+
+const OPTION_CASES: Record<string, [string, string, CookieSerializeOptions]> = {
+  path: ['a', 'v', { path: '/; Domain=evil.example' }],
+  domain: ['a', 'v', { domain: 'a;b' }],
+  name: ['a;b', 'v', {}],
+  sameSite: ['a', 'v', { sameSite: 'bogus' as never }],
+  priority: ['a', 'v', { priority: 'bogus' as never }],
+  expires: ['a', 'v', { expires: new Date('x') }],
+  maxAge: ['a', 'v', { maxAge: Infinity }],
+  sameSiteUpper: ['a', 'v', { sameSite: 'LAX' as never }],
+  priorityUpper: ['a', 'v', { priority: 'HIGH' as never }],
+};
 
 const MIDDLEWARE_COOKIE_HEADER = 'x-middleware-cookie';
 
@@ -366,6 +386,22 @@ describe('Cookies (express)', () => {
         expect(res.status).toBe(500);
         expect(res.headers.getSetCookie()).toEqual([]);
         expect(res.headers.get('x-injected')).toBeNull();
+      });
+
+      it.each(['path', 'domain', 'name', 'sameSite', 'priority', 'expires', 'maxAge'])(
+        'should reject an invalid %s option',
+        async (key) => {
+          const res = await t.fetch('/set-option?case=' + key);
+          expect(res.status).toBe(500);
+          expect(res.headers.getSetCookie()).toEqual([]);
+        },
+      );
+
+      it('should normalize the casing of sameSite and priority like cookie@0.7.2', async () => {
+        const a = await t.fetch('/set-option?case=sameSiteUpper');
+        expect(a.headers.getSetCookie()).toEqual(['a=v; Path=/; SameSite=Lax']);
+        const b = await t.fetch('/set-option?case=priorityUpper');
+        expect(b.headers.getSetCookie()).toEqual(['a=v; Path=/; Priority=High']);
       });
 
       it('should percent-encode CR/LF and ";" in values', async () => {

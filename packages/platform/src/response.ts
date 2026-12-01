@@ -622,20 +622,53 @@ function encodeUrl(url: string): string {
   return url.replace(/[^\x21-\x7E]|[<>"`{}|\\^]/g, (c) => encodeURIComponent(c));
 }
 
+// RFC 6265 grammar, copied from cookie@0.7.2 (what Express uses).
+const cookieNameRegExp = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const cookieValueRegExp = /^("?)[\u0021\u0023-\u002B\u002D-\u003A\u003C-\u005B\u005D-\u007E]*\1$/;
+const domainValueRegExp =
+  /^([.]?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+const pathValueRegExp = /^[\u0020-\u003A\u003D-\u007E]*$/;
+
 function serializeCookie(name: string, value: string, o: CookieOptions): string {
   const encode = o.encode ?? encodeURIComponent;
-  let str = `${name}=${encode(value)}`;
-  if (o.maxAge !== undefined) str += `; Max-Age=${Math.floor(o.maxAge)}`;
-  if (o.domain) str += `; Domain=${o.domain}`;
-  str += `; Path=${o.path ?? '/'}`;
-  if (o.expires) str += `; Expires=${o.expires.toUTCString()}`;
+  if (!cookieNameRegExp.test(name)) throw new TypeError('argument name is invalid');
+  const encoded = encode(value);
+  if (!cookieValueRegExp.test(encoded)) throw new TypeError('argument val is invalid');
+  let str = `${name}=${encoded}`;
+  if (o.maxAge != null) {
+    const maxAge = Math.floor(o.maxAge);
+    if (!isFinite(maxAge)) throw new TypeError('option maxAge is invalid');
+    str += `; Max-Age=${maxAge}`;
+  }
+  if (o.domain) {
+    if (!domainValueRegExp.test(o.domain)) throw new TypeError('option domain is invalid');
+    str += `; Domain=${o.domain}`;
+  }
+  const path = o.path ?? '/';
+  if (!pathValueRegExp.test(path)) throw new TypeError('option path is invalid');
+  str += `; Path=${path}`;
+  if (o.expires) {
+    if (!(o.expires instanceof Date) || isNaN(o.expires.valueOf())) {
+      throw new TypeError('option expires is invalid');
+    }
+    str += `; Expires=${o.expires.toUTCString()}`;
+  }
   if (o.httpOnly) str += '; HttpOnly';
   if (o.secure) str += '; Secure';
   if (o.partitioned) str += '; Partitioned';
-  if (o.priority) str += `; Priority=${o.priority[0]!.toUpperCase()}${o.priority.slice(1)}`;
+  if (o.priority) {
+    const priority = String(o.priority).toLowerCase();
+    if (!['low', 'medium', 'high'].includes(priority)) {
+      throw new TypeError('option priority is invalid');
+    }
+    str += `; Priority=${priority[0]!.toUpperCase()}${priority.slice(1)}`;
+  }
   if (o.sameSite) {
-    const v = o.sameSite === true ? 'Strict' : o.sameSite[0]!.toUpperCase() + o.sameSite.slice(1);
-    str += `; SameSite=${v}`;
+    const sameSite = o.sameSite === true ? 'strict' : String(o.sameSite).toLowerCase();
+    if (!['lax', 'strict', 'none'].includes(sameSite)) {
+      throw new TypeError('option sameSite is invalid');
+    }
+    str += `; SameSite=${sameSite[0]!.toUpperCase()}${sameSite.slice(1)}`;
   }
   return str;
 }
