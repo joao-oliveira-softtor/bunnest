@@ -1,6 +1,6 @@
 import type { Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { join, normalize, resolve, sep } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import type { RequestHandler } from './router.js';
 import { sendStat } from './send.js';
 
@@ -21,6 +21,8 @@ export interface StaticOptions {
   /** Send `ETag` / `Last-Modified` and honor conditional requests. Default `true`. */
   etag?: boolean;
   lastModified?: boolean;
+  /** Try `path.ext` for each extension, in order, when a path without one is not found. */
+  extensions?: string[];
   /** Extra headers, or a function to set them per file. */
   setHeaders?: (res: import('./response.js').BunResponse, path: string, stat: Stats) => void;
   /** Advertise and honor `Range` requests. Default `true`. */
@@ -67,6 +69,17 @@ export function serveStatic(root: string, options: StaticOptions = {}): RequestH
     if (filePath !== rootDir && !filePath.startsWith(rootDir + sep)) return next();
 
     let info = await statSafe(filePath);
+    if (!info && !extname(filePath) && !decoded.endsWith('/')) {
+      for (const ext of options.extensions ?? []) {
+        const candidate = `${filePath}.${ext}`;
+        const found = await statSafe(candidate);
+        if (found && !found.isDirectory()) {
+          filePath = candidate;
+          info = found;
+          break;
+        }
+      }
+    }
     if (info?.isDirectory()) {
       if (!index) return next();
       if (redirect && !req.path.endsWith('/')) {

@@ -467,7 +467,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.router.use(cors(options as never) as unknown as RequestHandler);
   }
 
-  override useStaticAssets(path: string, options: StaticOptions = {}): this {
+  override useStaticAssets(path: string | StaticOptions, options: StaticOptions = {}): this {
+    // Same error as serve-static when called with only an options object.
+    if (typeof path !== 'string') throw new TypeError('root path must be a string');
     this.router.use(serveStatic(path, options));
     return this;
   }
