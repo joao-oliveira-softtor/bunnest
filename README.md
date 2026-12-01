@@ -8,7 +8,7 @@ Run [NestJS](https://nestjs.com) natively on the [Bun](https://bun.com) runtime:
 
 **[Documentation](https://joao-oliveira-softtor.github.io/bunnest/docs/getting-started/)** · [Compatibility](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/) · [Benchmarks](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/) · [Roadmap](https://joao-oliveira-softtor.github.io/bunnest/docs/roadmap/)
 
-1,124 of the 1,155 applicable test cases in NestJS 12.6.3's own `integration/` suite (97.3%) [pass on this adapter](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#conformance-with-the-nestjs-test-suite). Faster than Express and Fastify in the [published benchmarks](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/); `@nestjs/platform-node` is not measured yet.
+1,124 of the 1,155 applicable test cases in NestJS 12.6.3's own `integration/` suite (97.3%) [have a test here](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#conformance-with-the-nestjs-test-suite). Faster than Express and Fastify in the [published benchmarks](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/); `@nestjs/platform-node` is not measured yet.
 
 What does not work yet: [Differences from Express](https://joao-oliveira-softtor.github.io/bunnest/docs/differences-from-express/).
 
