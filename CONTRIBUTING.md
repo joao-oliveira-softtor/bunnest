@@ -61,6 +61,18 @@ cd examples/basic && bun dev                      # http://localhost:3000/cats
 bun run --filter '@softtor/bunnest-www' dev               # docs site
 ```
 
+## Tests that need services
+
+Some ported NestJS integration tests need a real broker or database. They live in `packages/platform/test/services` and skip themselves (with the variable to set in the test title) when their address is not in the environment, so `bun run test` never needs Docker.
+
+```bash
+bun run test:services:up     # starts the containers in packages/platform/test/services/docker-compose.yml and waits until healthy
+bun run test:services        # runs them with the addresses in services.env
+bun run test:services:down   # stops them and removes their volumes
+```
+
+Docker with Compose is required. The containers bind `127.0.0.1` only, on these ports, which must be free: Redis 56379, NATS 54222, MQTT 51883, RabbitMQ 55672, MongoDB 57017, MySQL 53306, Kafka 59092.
+
 ## Dependencies
 
 - Keep `@softtor/bunnest-platform`'s runtime dependencies minimal; talk to us in an issue before adding one.

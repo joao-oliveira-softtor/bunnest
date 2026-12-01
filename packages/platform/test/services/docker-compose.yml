@@ -1,0 +1,77 @@
+# Brokers and databases for the service-backed ports of the NestJS integration suite (test/services).
+# Images follow https://github.com/nestjs/nest/blob/v12.6.3/integration/docker-compose.yml, pinned to exact tags.
+# Ports bind to 127.0.0.1 only, on uncommon numbers so they do not clash with services already on the machine.
+# Start: bun run test:services:up   Stop: bun run test:services:down
+name: bunnest-services
+services:
+  redis:
+    image: redis:8.8.4
+    ports: ['127.0.0.1:56379:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  nats:
+    image: nats:2.15.3
+    ports: ['127.0.0.1:54222:4222']
+  mqtt:
+    image: eclipse-mosquitto:2.0.23
+    command: ['mosquitto', '-c', '/mosquitto-no-auth.conf']
+    ports: ['127.0.0.1:51883:1883']
+    healthcheck:
+      test: ['CMD', 'mosquitto_sub', '-t', '$$SYS/#', '-C', '1', '-W', '3']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  rabbitmq:
+    image: rabbitmq:4.3.8-management
+    ports: ['127.0.0.1:55672:5672']
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  mongodb:
+    image: mongo:8.3.17
+    ports: ['127.0.0.1:57017:27017']
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.runCommand({ ping: 1 })']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  mysql:
+    image: mysql:26.10.0
+    environment:
+      MYSQL_ROOT_HOST: '%'
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: test
+    ports: ['127.0.0.1:53306:3306']
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-proot']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  kafka:
+    # the upstream file pairs cp-kafka 8.4.1 with ZooKeeper, which 8.x no longer supports; single-node KRaft instead
+    image: confluentinc/cp-kafka:8.4.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:29093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:29092,PLAINTEXT_HOST://127.0.0.1:59092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: bunnest-kafka-test-0001
+    ports: ['127.0.0.1:59092:9092']
+    healthcheck:
+      test: ['CMD', 'kafka-topics', '--bootstrap-server', 'localhost:29092', '--list']
+      interval: 2s
+      timeout: 5s
+      retries: 60

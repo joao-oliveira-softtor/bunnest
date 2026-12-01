@@ -9,6 +9,9 @@
   ],
   "scripts": {
     "test": "bun test packages/platform packages/ws packages/socket.io packages/graphql packages/create/test scripts",
+    "test:services": "bun test --env-file=packages/platform/test/services/services.env packages/platform/test/services",
+    "test:services:up": "docker compose -f packages/platform/test/services/docker-compose.yml up -d --wait",
+    "test:services:down": "docker compose -f packages/platform/test/services/docker-compose.yml down -v",
     "typecheck": "bun run --filter '@softtor/bunnest-platform' --filter '@softtor/bunnest-ws' --filter '@softtor/bunnest-socket.io' --filter '@softtor/bunnest-graphql' --filter '@softtor/create-bunnest' --filter '@softtor/bunnest-example-basic' typecheck",
     "build": "bun run --filter '@softtor/bunnest-platform' --filter '@softtor/bunnest-ws' --filter '@softtor/bunnest-socket.io' --filter '@softtor/bunnest-graphql' --filter '@softtor/create-bunnest' --filter '@softtor/bunnest-www' build",
     "lint": "oxlint --deny-warnings",
