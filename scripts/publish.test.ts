@@ -59,11 +59,11 @@ describe('publish', () => {
   }
 
   /** A packages/ folder whose public packages are `names`, all at 1.0.0. */
-  async function packagesOf(names: string[]): Promise<string> {
+  async function packagesOf(names: string[], version = '1.0.0'): Promise<string> {
     const root = join(tmp, 'packages');
     for (const name of names) {
       await mkdir(join(root, name), { recursive: true });
-      await writeFile(join(root, name, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
+      await writeFile(join(root, name, 'package.json'), JSON.stringify({ name, version }));
     }
     return root;
   }
@@ -95,6 +95,20 @@ describe('publish', () => {
       'view 00-a@1.0.0 version',
       'view 01-b@1.0.0 version',
       `publish ${join(dir, '01-b.tgz')} --access public`,
+    ]);
+  });
+
+  test('pré-lançamento sai com a dist-tag next', async () => {
+    const dir = join(tmp, 'packed');
+    await mkdir(dir);
+    await tarball(dir, '00-a', '1.0.0-rc.1');
+    const { npm, log } = await fakeNpm('none@0.0.0');
+
+    await publish(dir, npm, await packagesOf(['00-a'], '1.0.0-rc.1'));
+
+    expect((await readFile(log, 'utf8')).trim().split('\n')).toEqual([
+      'view 00-a@1.0.0-rc.1 version',
+      `publish ${join(dir, '00-a.tgz')} --access public --tag next`,
     ]);
   });
 

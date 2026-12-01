@@ -42,6 +42,13 @@ export function bumpInternalDeps(source: string, names: string[], version: strin
   );
 }
 
+/** Range of the adapter the generator depends on: a prerelease pins itself, a stable one follows its minor. */
+export function platformRange(version: string): string {
+  if (version.includes('-')) return `^${version}`;
+  const [major, minor] = version.split('.');
+  return `^${major}.${minor}.0`;
+}
+
 export function isPublished(exitCode: number, stdout: string, version: string): boolean {
   return exitCode === 0 && stdout.trim() === version;
 }

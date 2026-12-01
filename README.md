@@ -14,6 +14,8 @@ What does not work yet: [Differences from Express](https://joao-oliveira-softtor
 
 ## Quick start
 
+**1.0 is in release candidate.** Until 1.0.0 is out, install it with the `next` tag: `bunx @softtor/create-bunnest@next my-api`, `bun add @softtor/bunnest-platform@next` (same for the other packages). Without the tag you get 0.5.0.
+
 Requires **Bun ≥ 1.4** (`bun upgrade`) and **NestJS ≥ 12**.
 
 ### New project

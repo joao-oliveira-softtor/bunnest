@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   bumpInternalDeps,
   isPublished,
+  platformRange,
   publishOrder,
   releaseBlocker,
   releaseTarget,
@@ -132,5 +133,19 @@ describe('publishOrder', () => {
       (dir) => !JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')).private,
     );
     expect(publishOrder(publicDirs)).toHaveLength(publicDirs.length);
+  });
+});
+
+describe('platformRange', () => {
+  test('versão estável aceita o resto da série menor', () => {
+    expect(platformRange('0.6.2')).toBe('^0.6.0');
+  });
+  test('pré-lançamento fixa a própria versão e aceita os rc seguintes e a final', () => {
+    const range = platformRange('1.0.0-rc.1');
+    expect(range).toBe('^1.0.0-rc.1');
+    expect(Bun.semver.satisfies('1.0.0-rc.1', range)).toBe(true);
+    expect(Bun.semver.satisfies('1.0.0-rc.2', range)).toBe(true);
+    expect(Bun.semver.satisfies('1.0.0', range)).toBe(true);
+    expect(Bun.semver.satisfies('0.5.0', range)).toBe(false);
   });
 });

@@ -7,6 +7,8 @@ Requires **Bun 1.4 or newer** (`bun upgrade`) and **NestJS 12 or newer**.
 
 ## Start a new project
 
+**1.0 is in release candidate.** Until 1.0.0 is out, install it with the `next` tag: `bunx @softtor/create-bunnest@next my-api`, `bun add @softtor/bunnest-platform@next` (same for the other packages). Without the tag you get 0.5.0.
+
 ```bash
 bunx @softtor/create-bunnest my-api
 ```
