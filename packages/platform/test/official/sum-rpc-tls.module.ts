@@ -1,7 +1,9 @@
-// Adapted from https://github.com/nestjs/nest/tree/v12.6.3/integration/microservices/src/tcp-tls/app.module.ts (MIT)
+// Adapted from https://github.com/nestjs/nest/tree/v12.6.3/integration/microservices/src/tcp-tls/app.module.ts and
+// app.controller.ts (MIT)
 // Changes: the controller is the one in sum-rpc.module.ts (identical to the upstream tcp-tls one apart from how its
 // client is made); the `@Client` property becomes the injected DEFAULT_CLIENT; address and CA come from `tlsTarget`
-// (a free port and a generated certificate instead of the PEM files), read when the providers are built.
+// (a free port and a generated certificate instead of the PEM files), read when the providers are built; the
+// upstream ConfigService/ConfigModule indirection in ClientOptionService was dropped.
 import { Injectable, Module } from '@nestjs/common';
 import {
   ClientsModule,

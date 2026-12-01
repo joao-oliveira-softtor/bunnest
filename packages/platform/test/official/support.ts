@@ -1,12 +1,11 @@
 // Helpers to run scenarios ported from the NestJS integration suite
 // (https://github.com/nestjs/nest/tree/v12.6.3/integration, MIT) against BunAdapter.
 import 'reflect-metadata';
-import type { NestApplicationOptions, Type } from '@nestjs/common';
+import type { NestApplicationOptions, NestHybridApplicationOptions, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { get, request as httpRequest, type Agent, type IncomingHttpHeaders } from 'node:http';
 import * as net from 'node:net';
 import type { MicroserviceOptions } from '@nestjs/microservices';
-import type { NestHybridApplicationOptions } from '@nestjs/common';
 import { BunAdapter, type NestBunApplication } from '../../src/index.js';
 import { bootstrap, type TestApp } from '../helpers.js';
 
