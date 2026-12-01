@@ -61,6 +61,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `StreamableFile`, manual `res.write()` streaming | ✅ |
 | Static assets with ETag / Last-Modified / 304, byte ranges (206 / 416), `extensions` | ✅ |
 | `res.sendFile()` / `res.download()` with `root`, ranges, ETag / 304, 404, directory fall-through and callback | ✅ |
+| `StreamableFile` edge cases: `HEAD`, 204/304, client disconnect, mid-stream failure | ✅ |
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
 | `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)`, `app.enable()` / `app.disable()` | ✅ |
 | `httpsOptions` (Bun TLS options only, see [Differences](https://joao-oliveira-softtor.github.io/bunnest/docs/differences-from-express/)), `forceCloseConnections`, `return503OnClosing`, graceful shutdown (503 also for a request queued on a keep-alive connection) | ✅ |

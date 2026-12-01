@@ -236,7 +236,9 @@ export class BunResponse extends Writable {
   override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
     if (this.controller) {
       try {
-        error ? this.controller.error(error) : this.controller.close();
+        // error() so a client sees an incomplete body, not a clean end, when the response is cut
+        if (this.writableFinished) this.controller.close();
+        else this.controller.error(error ?? new Error('aborted'));
       } catch {
         // already closed
       }

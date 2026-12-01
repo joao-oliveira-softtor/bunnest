@@ -16,6 +16,8 @@ import { LegacyRouteConverter, RouterMethodFactory } from '@nestjs/core/internal
 import type { Server } from 'bun';
 import { createRequire } from 'node:module';
 import { STATUS_CODES } from 'node:http';
+import { finished, Transform, type Readable } from 'node:stream';
+import { types } from 'node:util';
 import cors from 'cors';
 import { pathToRegexp } from 'path-to-regexp';
 import proxyAddr from 'proxy-addr';
@@ -295,15 +297,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (!isNil(statusCode)) response.status(statusCode);
     if (isNil(body)) return response.send();
 
-    if (body instanceof StreamableFile) {
-      const headers = body.getHeaders();
-      setIfMissing(response, 'Content-Type', headers.type);
-      setIfMissing(response, 'Content-Disposition', headers.disposition);
-      setIfMissing(response, 'Content-Length', headers.length as number | undefined);
-      const stream = body.getStream();
-      stream.once('error', (err) => body.errorHandler(err, response as never));
-      return stream.pipe(response).on('error', (err) => body.errorLogger(err));
-    }
+    if (body instanceof StreamableFile) return this.replyStream(response, body);
 
     let payload = body;
     // json() would serialize every enumerable property of an Error (e.g. an HTTP client's config)
@@ -578,9 +572,86 @@ export class BunAdapter extends AbstractHttpAdapter<
     return error;
   }
 
+  private replyStream(response: BunResponse, body: StreamableFile): unknown {
+    // A stream that failed while an interceptor awaited has already emitted 'error'.
+    const { errored } = body.getStream();
+    if (errored) return body.errorHandler(errored, response as never);
+    // No body for 204, 205 and 304 (RFC 9110)
+    if ([204, 205, 304].includes(response.statusCode)) {
+      body.getStream().destroy();
+      return response.send();
+    }
+    this.applyStreamHeaders(response, body);
+    const stream = body.getStream();
+    stream.once('error', (err) => this.handleStreamError(body, err, response));
+    // Registering 'close' triggers watchAbort(), which may destroy the response re-entrantly: intended.
+    finished(response, () => {
+      if (!stream.readableEnded) stream.destroy();
+    });
+    // A HEAD body is discarded, so piping would read the whole source: end once it is readable.
+    if (response.req?.method === 'HEAD') {
+      const end = () => response.end();
+      if (stream.readableEnded) end();
+      else stream.once('readable', end).once('end', end);
+      return response.on('error', (err) => body.errorLogger(err));
+    }
+    return this.toWritableChunks(stream)
+      .pipe(response)
+      .on('error', (err) => body.errorLogger(err));
+  }
+
+  private applyStreamHeaders(response: BunResponse, body: StreamableFile): void {
+    const headers = body.getHeaders();
+    setIfMissing(response, 'Content-Type', headers.type);
+    setIfMissing(response, 'Content-Disposition', headers.disposition);
+    // A Transfer-Encoding forbids a Content-Length (RFC 9112)
+    if (response.getHeader('Transfer-Encoding') === undefined)
+      setIfMissing(response, 'Content-Length', headers.length as number | undefined);
+  }
+
+  // Runs from an 'error' listener, where nothing catches what the handler throws.
+  private handleStreamError(body: StreamableFile, err: Error, response: BunResponse): void {
+    // res.send() parses the Content-Type to add a charset and throws on a malformed one ("image/")
+    if (!response.headersSent) response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    try {
+      body.errorHandler(err, response as never);
+    } catch (handlerError) {
+      this.logger.error(handlerError);
+      if (!response.writableEnded) response.destroy();
+    }
+  }
+
+  // write() throws on a chunk that is not text or bytes, inside pipe()'s 'data' listener where
+  // nothing catches it: an object-mode source is checked as it is read instead.
+  private toWritableChunks(stream: Readable): Readable {
+    if (!stream.readableObjectMode) return stream;
+    const checked = new Transform({
+      objectMode: true,
+      highWaterMark: 1,
+      transform(chunk, _encoding, callback) {
+        callback(null, isWritableChunk(chunk) ? chunk : undefined);
+      },
+    });
+    stream.on('data', (chunk) => {
+      if (!isWritableChunk(chunk)) {
+        checked.destroy();
+        stream.destroy(
+          new TypeError(
+            `A StreamableFile can only send string and Uint8Array chunks, received ${typeof chunk}`,
+          ),
+        );
+      }
+    });
+    return stream.pipe(checked);
+  }
+
   private normalizePrefix(prefix?: string): string {
     return prefix ? stripEndSlash(addLeadingSlash(prefix)) : '';
   }
+}
+
+function isWritableChunk(chunk: unknown): boolean {
+  return typeof chunk === 'string' || types.isUint8Array(chunk);
 }
 
 function isJsonContentType(contentType: string): boolean {
