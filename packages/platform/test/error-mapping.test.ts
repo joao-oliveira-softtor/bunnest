@@ -50,6 +50,8 @@ const errors: Record<string, () => unknown> = {
   '/hidden': () => httpError(403, false),
   '/http5xx': () => httpError(503, false),
   '/hidden413': () => httpError(413, false),
+  '/bare413': () => Object.assign(new Error('internal password=hunter2'), { status: 413 }),
+  '/hidden415': () => httpError(415, false),
 };
 
 describe('mapException (as @nestjs/platform-express)', () => {
@@ -123,5 +125,17 @@ describe('mapException (as @nestjs/platform-express)', () => {
     const { status, body } = await plain.json('/hidden413');
     expect(status).toBe(413);
     expect(body).toEqual({ statusCode: 413, message: 'Payload Too Large' });
+  });
+
+  it('answers 500 for a bare status 413 without exposing its message', async () => {
+    const res = await plain.fetch('/bare413');
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('hunter2');
+  });
+
+  it('hides the message of a 415 that is not exposed', async () => {
+    const { status, body } = await plain.json('/hidden415');
+    expect(status).toBe(415);
+    expect(body).toEqual({ statusCode: 415, message: 'Unsupported Media Type' });
   });
 });
