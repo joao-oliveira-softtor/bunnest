@@ -46,7 +46,7 @@ There is no root entry: import each driver from its own path, so you only need t
 
 ## Not supported
 
-- `graphql-ws` (subscriptions over WebSocket). The server accepts one upgrade hook, which `@softtor/bunnest-ws` also uses; see the [roadmap](../roadmap/). Use Yoga's SSE subscriptions.
+- `graphql-ws` (subscriptions over WebSocket). The server accepts one upgrade hook, which `@softtor/bunnest-ws` also uses; see the [roadmap](../roadmap/). Use Yoga's SSE subscriptions. With `BunApolloDriver` and `subscriptions: { 'graphql-ws': ... }` the app still boots, but `BunAdapter` logs a warning that a WebSocket adapter listens for Node's `upgrade` event (the message mentions ws/Socket.IO gateways), and a WebSocket connection to the GraphQL path is answered with 400. Leave `subscriptions` unset.
 - Subscriptions on Apollo over HTTP: Apollo Server 5 does not serve them.
 - Apollo Federation and gateway.
 - Mercurius: it is a Fastify plugin.
