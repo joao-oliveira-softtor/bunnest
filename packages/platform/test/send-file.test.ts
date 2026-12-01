@@ -24,8 +24,28 @@ class TeapotFilter implements ExceptionFilter {
   }
 }
 
+@Catch(ImATeapotException)
+class NoNextFilter implements ExceptionFilter {
+  catch(_e: unknown, host: ArgumentsHost) {
+    const http = host.switchToHttp();
+    delete (http.getRequest() as any).next;
+    const name = http.getRequest().url.includes('dir') ? 'folder' : 'missing.txt';
+    http.getResponse().sendFile(join(DIR, name));
+  }
+}
+
 @Controller()
 class FilesController {
+  @Get('no-next-missing')
+  @UseFilters(NoNextFilter)
+  noNextMissing() {
+    throw new ImATeapotException();
+  }
+  @Get('no-next-dir')
+  @UseFilters(NoNextFilter)
+  noNextDir() {
+    throw new ImATeapotException();
+  }
   @Get('files/:name')
   files(@Param('name') name: string, @Res() res: any) {
     res.sendFile(join(DIR, name));
@@ -178,5 +198,10 @@ describe('res.sendFile / res.download', () => {
   it('does not hang when called from an exception filter without a callback', async () => {
     const r = await t.fetch('/teapot');
     expect(r.status).toBe(404);
+  });
+
+  it('answers itself when the request has no next', async () => {
+    expect((await t.fetch('/no-next-missing')).status).toBe(404);
+    expect((await t.fetch('/no-next-dir')).status).toBe(404);
   });
 });
