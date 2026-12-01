@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+
 export const isNil = (v: unknown): v is null | undefined => v === null || v === undefined;
 export const isObject = (v: unknown): v is object => !isNil(v) && typeof v === 'object';
 export const isFunction = (v: unknown): v is Function => typeof v === 'function';
@@ -184,4 +186,19 @@ export function negotiateRedirectType(accept: string | undefined): string | unde
     .filter((p) => p.q > 0)
     .sort((a, b) => b.q - a.q || b.s - a.s || a.o - b.o || a.i - b.i)[0];
   return best && REDIRECT_TYPES[best.i];
+}
+
+/** Loads the optional `qs` package; a missing one fails with the install command. */
+export function loadQs(
+  feature: string,
+  load: (id: string) => any = createRequire(import.meta.url),
+): any {
+  try {
+    return load('qs');
+  } catch (error: any) {
+    if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
+      throw new Error(`${feature} needs the "qs" package: bun add qs`, { cause: error });
+    }
+    throw error;
+  }
 }

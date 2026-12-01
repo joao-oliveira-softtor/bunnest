@@ -1,7 +1,7 @@
 import { HttpError, parseFailed } from './errors.js';
 import { hasBody, mime, typeMatches, type BunRequest } from './request.js';
 import type { RequestHandler } from './router.js';
-import { parseBytes, parseQuery } from './utils.js';
+import { loadQs, parseBytes, parseQuery } from './utils.js';
 
 export type ParserType = 'json' | 'urlencoded' | 'text' | 'raw';
 
@@ -28,6 +28,11 @@ export interface BodyParserOptions {
   interpretNumericEntities?: boolean;
   /** Urlencoded only: max `&`-separated pairs; more answer `413`. Default `1000`. */
   parameterLimit?: number;
+  /**
+   * Urlencoded only: nest `a[b]=1` into `{ a: { b: '1' } }` with the optional `qs` package
+   * (`bun add qs`), as Express' `extended` mode. Default `false`: flat, no `qs`.
+   */
+  extended?: boolean;
 }
 
 const DEFAULT_TYPES: Record<ParserType, string[]> = {
@@ -42,6 +47,7 @@ const DEFAULT_LIMIT = 100 * 1024;
 export function createBodyParser(
   kind: ParserType,
   options: BodyParserOptions = {},
+  load?: (id: string) => any,
 ): RequestHandler {
   const limit = parseBytes(options.limit, DEFAULT_LIMIT);
   const matches = typeMatcher(options.type ?? DEFAULT_TYPES[kind]);
@@ -60,6 +66,11 @@ export function createBodyParser(
     if (isFinite(parameterLimit)) parameterLimit |= 0;
   }
 
+  const qs =
+    kind === 'urlencoded' && options.extended
+      ? loadQs("useBodyParser('urlencoded', { extended: true })", load)
+      : undefined;
+
   const read: RequestHandler = async (req, _res, next) => {
     try {
       const charset = charsetOf(req.headers['content-type']) || defaultCharset;
@@ -72,7 +83,7 @@ export function createBodyParser(
         throw unsupportedCharset(charset);
       const bytes = await readBody(req, limit);
       if (options.rawBody) req.rawBody = Buffer.from(bytes);
-      req.body = decode(kind, bytes, charset, strict, options, parameterLimit);
+      req.body = decode(kind, bytes, charset, strict, options, parameterLimit, qs);
       next();
     } catch (error) {
       next(error);
@@ -142,9 +153,10 @@ function decode(
   strict: boolean,
   options: BodyParserOptions,
   parameterLimit: number,
+  qs?: any,
 ): unknown {
   if (kind === 'raw') return Buffer.from(bytes);
-  if (kind === 'urlencoded') return decodeForm(bytes, charset, options, parameterLimit);
+  if (kind === 'urlencoded') return decodeForm(bytes, charset, options, parameterLimit, qs);
   const text = decodeText(bytes, charset);
   switch (kind) {
     case 'text':
@@ -245,6 +257,7 @@ function decodeForm(
   charset: string,
   options: BodyParserOptions,
   parameterLimit: number,
+  qs?: any,
 ): unknown {
   // As body-parser: count '&' (0x26) before parsing, so the sentinel pair counts too
   let count = 1;
@@ -252,6 +265,7 @@ function decodeForm(
     if (++count > parameterLimit)
       throw new HttpError(413, 'too many parameters', 'parameters.too.many');
   }
+  if (qs) return nestForm(qs, bytes, charset, options, parameterLimit);
   if (!options.charsetSentinel && charset === 'utf-8')
     return parseQuery(decodeText(bytes, charset));
   // The sentinel is ASCII, so it is found in the bytes read as latin1 whatever the charset
@@ -288,4 +302,32 @@ function decodeForm(
     else out[key] = [existing, value];
   }
   return out;
+}
+
+/** body-parser's extended mode: `qs` with the same options, depth 32 and a 400 past it. */
+function nestForm(
+  qs: any,
+  bytes: Uint8Array,
+  charset: string,
+  options: BodyParserOptions,
+  parameterLimit: number,
+): unknown {
+  const text = charset === 'utf-8' ? decodeText(bytes, charset) : latin1(bytes);
+  if (!text.length) return {};
+  try {
+    return qs.parse(text, {
+      allowPrototypes: true,
+      arrayLimit: Math.max(100, text.split('&').length),
+      depth: 32,
+      charsetSentinel: options.charsetSentinel,
+      interpretNumericEntities: options.interpretNumericEntities,
+      charset,
+      parameterLimit,
+      strictDepth: true,
+    });
+  } catch (error) {
+    if (error instanceof RangeError)
+      throw new HttpError(400, 'The input exceeded the depth', 'querystring.parse.rangeError');
+    throw error;
+  }
 }

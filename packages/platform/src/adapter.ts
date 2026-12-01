@@ -14,7 +14,6 @@ import type { VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 import { LegacyRouteConverter, RouterMethodFactory } from '@nestjs/core/internal';
 import type { Server } from 'bun';
-import { createRequire } from 'node:module';
 import { STATUS_CODES } from 'node:http';
 import { finished, Transform, type Readable } from 'node:stream';
 import { types } from 'node:util';
@@ -27,7 +26,7 @@ import { BunResponse } from './response.js';
 import { Router, type NextFunction, type RequestHandler } from './router.js';
 import { BunHttpServer, type BunServeOptions } from './server.js';
 import { serveStatic, type StaticOptions } from './static.js';
-import { addLeadingSlash, isNil, isObject, stripEndSlash } from './utils.js';
+import { addLeadingSlash, isNil, isObject, loadQs, stripEndSlash } from './utils.js';
 import { applyVersionFilter } from './version-filter.js';
 import type { NestBunApplication } from './interfaces.js';
 import { ViewRenderer, type EngineCallback, type ViewEngineOption } from './views.js';
@@ -79,26 +78,13 @@ export function compileTrust(value: unknown): boolean | ((addr: string, hop: num
 /** Express' `compileQueryParser`; `undefined` means the built-in simple parser. `qs` is loaded lazily. */
 export function compileQueryParser(
   value: unknown,
-  load: (id: string) => any = createRequire(import.meta.url),
+  load?: (id: string) => any,
 ): ((str: string) => Record<string, any>) | undefined {
   if (typeof value === 'function') return value as (str: string) => Record<string, any>;
   if (value === true || value === 'simple') return undefined;
   if (value === false) return () => ({});
   if (value === 'extended') {
-    let qs: any;
-    try {
-      qs = load('qs');
-    } catch (error: any) {
-      if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
-        throw new Error(
-          "app.set('query parser', 'extended') needs the \"qs\" package: bun add qs",
-          {
-            cause: error,
-          },
-        );
-      }
-      throw error;
-    }
+    const qs = loadQs("app.set('query parser', 'extended')", load);
     return (str) => qs.parse(str, { allowPrototypes: true });
   }
   throw new TypeError('unknown value for query parser function: ' + value);
