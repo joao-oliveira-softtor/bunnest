@@ -55,14 +55,14 @@ describe('body parsers: bodyless and rewritten-header requests', () => {
     expect(res.body.headers).toEqual(expect.arrayContaining(['x-one', 'x-two']));
   });
 
-  it('treats a body as absent when a middleware set content-length to 0', async () => {
-    await boot((h) => (h['content-length'] = '0'));
-    const res = await t.json('/items', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{"a":1}',
+  it('sees a body when a middleware set transfer-encoding on a bodyless GET', async () => {
+    // Express: type-is says there is a body, and strict JSON parses the empty one as {}.
+    await boot((h) => {
+      h['transfer-encoding'] = 'chunked';
+      h['content-type'] = 'application/json';
     });
-    expect(res.body).toEqual({ body: null, is: null });
+    const res = await t.json('/items');
+    expect(res.body).toMatchObject({ body: {}, is: 'json' });
   });
 
   it('answers req.is("json") for a JSON POST', async () => {
