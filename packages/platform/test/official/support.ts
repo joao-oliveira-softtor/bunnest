@@ -4,7 +4,11 @@ import 'reflect-metadata';
 import type { NestApplicationOptions, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { get, request as httpRequest, type Agent, type IncomingHttpHeaders } from 'node:http';
+import * as net from 'node:net';
+import type { MicroserviceOptions } from '@nestjs/microservices';
+import type { NestHybridApplicationOptions } from '@nestjs/common';
 import { BunAdapter, type NestBunApplication } from '../../src/index.js';
+import { bootstrap, type TestApp } from '../helpers.js';
 
 export async function createApp(
   module: Type<unknown>,
@@ -115,4 +119,49 @@ export async function pollUntil(predicate: () => boolean, timeout = 1000): Promi
     await Bun.sleep(5);
   }
   return true;
+}
+
+/** A port the OS just freed: unlike a random pick, it is outside what open sockets hold. */
+export async function freePort(): Promise<number> {
+  const probe = net.createServer();
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const { port } = probe.address() as net.AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
+/**
+ * Boots `module` with a microservice on a free port. `onPort` runs before bootstrap, so targets are set
+ * before provider factories read them. Retries once on a busy port (grpc-js words a failed bind "No address added").
+ */
+export async function startHybrid(
+  module: Parameters<typeof bootstrap>[0],
+  microservice: (port: number) => MicroserviceOptions,
+  onPort?: (port: number) => void,
+  extra: {
+    configure?: (app: NestBunApplication) => unknown;
+    hybrid?: NestHybridApplicationOptions;
+  } = {},
+): Promise<TestApp> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const p = await freePort();
+    onPort?.(p);
+    const started: { app?: NestBunApplication } = {};
+    try {
+      return await bootstrap(module, {
+        configure: async (app) => {
+          started.app = app;
+          await extra.configure?.(app);
+          app.connectMicroservice(microservice(p), extra.hybrid);
+          await app.startAllMicroservices();
+        },
+      });
+    } catch (err) {
+      await started.app?.close();
+      if (!/EADDRINUSE|No address added/.test(String(err))) throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }

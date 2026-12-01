@@ -1,8 +1,8 @@
 // Ported from https://github.com/nestjs/nest/tree/v12.6.3/integration/microservices/e2e (MIT):
-// sum-rpc, disconnected-client (TCP only), buffer-logs-tcp (hybrid case), init-hooks (hybrid cases),
+// sum-rpc, sum-rpc-tls, disconnected-client, buffer-logs-tcp (hybrid case), init-hooks (hybrid cases),
 // hybrid-shutdown-hooks and inherited-http-filter-tcp, with BunAdapter as the HTTP side.
 import 'reflect-metadata';
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import {
   BadRequestException,
   Catch,
@@ -40,54 +40,24 @@ import {
 import * as net from 'node:net';
 import { defer, firstValueFrom, throwError, timeout } from 'rxjs';
 import { BunAdapter, type NestBunApplication } from '../src/index.js';
-import { bootstrap, type TestApp } from './helpers.js';
+import { bootstrap, selfSigned, type TestApp } from './helpers.js';
 import { DisconnectedClientController } from './official/disconnected-client.controller.js';
 import { AppController, AppModule, tcpTarget } from './official/sum-rpc.module.js';
+import { TlsModule, tlsTarget } from './official/sum-rpc-tls.module.js';
 import { request } from './supertest.js';
-import { waitFor } from './official/support.js';
+import { freePort, startHybrid, waitFor } from './official/support.js';
 
 const HOST = '127.0.0.1';
-/** A port the OS just freed: unlike a random pick, it is outside what open sockets hold. */
-async function freePort(): Promise<number> {
-  const probe = net.createServer();
-  await new Promise((resolve) => probe.listen(0, HOST, () => resolve(undefined)));
-  const { port } = probe.address() as net.AddressInfo;
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-}
-
-/** Retries once on a busy TCP port; closes the half-built app before retrying. */
-async function startHybrid(
-  module: Parameters<typeof bootstrap>[0],
-  port: (p: number) => void,
-): Promise<TestApp> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const p = await freePort();
-    port(p);
-    const started: { app?: NestBunApplication } = {};
-    try {
-      return await bootstrap(module, {
-        configure: async (app) => {
-          started.app = app;
-          app.connectMicroservice({ transport: Transport.TCP, options: { host: HOST, port: p } });
-          await app.startAllMicroservices();
-        },
-      });
-    } catch (err) {
-      await started.app?.close();
-      if (!String(err).includes('EADDRINUSE')) throw err;
-      lastErr = err;
-    }
-  }
-  throw lastErr;
-}
+const tcp = (p: number): MicroserviceOptions => ({
+  transport: Transport.TCP,
+  options: { host: HOST, port: p },
+});
 
 describe('RPC transport (sum-rpc)', () => {
   let t: TestApp;
 
   beforeEach(async () => {
-    t = await startHybrid(AppModule, (port) => (tcpTarget.port = port));
+    t = await startHybrid(AppModule, tcp, (port) => (tcpTarget.port = port));
   });
   afterEach(() => t.close());
 
@@ -130,7 +100,65 @@ describe('RPC transport (sum-rpc)', () => {
     request(t).post('/error?client=standard').send({}).expect(200).expect('false'));
 });
 
-describe('Disconnected client (TCP)', () => {
+describe('RPC TLS transport (sum-rpc-tls)', () => {
+  let t: TestApp;
+  let pems: { key: string; cert: string };
+  // the spec reads a committed PEM pair; this one is generated (CN=localhost) so no key is in the repository
+  beforeAll(async () => {
+    pems = await selfSigned();
+  });
+  beforeEach(async () => {
+    t = await startHybrid(
+      TlsModule,
+      (p) => ({
+        transport: Transport.TCP,
+        options: { host: '0.0.0.0', port: p, tlsOptions: { key: pems.key, cert: pems.cert } },
+      }),
+      (port) => Object.assign(tlsTarget, { port, ca: pems.cert }),
+    );
+  });
+  afterEach(() => t.close());
+
+  it('/POST TLS', () => request(t).post('/?command=sum').send([1, 2, 3, 4, 5]).expect(200, '15'));
+
+  it('/POST (Promise/async)', () =>
+    request(t).post('/?command=asyncSum').send([1, 2, 3, 4, 5]).expect(200, '15'));
+
+  it('/POST (Observable stream)', () =>
+    request(t).post('/?command=streamSum').send([1, 2, 3, 4, 5]).expect(200, '15'));
+
+  it('/POST (useFactory client)', () =>
+    request(t).post('/useFactory?command=sum').send([1, 2, 3, 4, 5]).expect(200, '15'));
+
+  it('/POST (useClass client)', () =>
+    request(t).post('/useClass?command=sum').send([1, 2, 3, 4, 5]).expect(200, '15'));
+
+  it('/POST (concurrent)', () =>
+    request(t)
+      .post('/concurrent')
+      .send(
+        Array.from({ length: 10 }, (_, i) => Array.from({ length: 10 }, (__, k) => k + 1 + i * 10)),
+      )
+      .expect(200, 'true'));
+
+  it('/POST (streaming)', () => request(t).post('/stream').send([1, 2, 3, 4, 5]).expect(200, '15'));
+
+  it('/POST (pattern not found)', () => request(t).post('/?command=test').expect(500));
+
+  it('/POST (event notification)', async () => {
+    AppController.IS_NOTIFIED = false;
+    await request(t).post('/notify').send([1, 2, 3, 4, 5]);
+    await waitFor(() => expect(AppController.IS_NOTIFIED).toBe(true), 1000);
+  });
+
+  it('/POST (custom client)', () =>
+    request(t).post('/error?client=custom').send({}).expect(200).expect('true'));
+
+  it('/POST (standard client)', () =>
+    request(t).post('/error?client=standard').send({}).expect(200).expect('false'));
+});
+
+describe('Disconnected client', () => {
   let t: TestApp;
   beforeEach(async () => {
     @Module({ controllers: [DisconnectedClientController] })
@@ -139,16 +167,32 @@ describe('Disconnected client (TCP)', () => {
   });
   afterEach(() => t.close());
 
-  // The spec sends only { transport } and relies on the default port 3000 being closed. Whatever listens or
-  // filters on a fixed port here can make the connect hang instead of being refused, so use a port that was
-  // just freed.
-  it('answers 408 when the TCP server is unreachable', async () => {
-    const port = await freePort();
-    await request(t)
-      .post('/')
-      .send({ transport: Transport.TCP, options: { host: HOST, port } })
-      .expect(408);
-  });
+  // The spec targets fixed ports (3000, 3333, 4224, 183, ...) and relies on nothing listening there. Whatever
+  // listens or filters on a fixed port here can make the connect hang instead of being refused, so each case
+  // uses a port that was just freed.
+  const unreachable: [string, (port: number) => unknown][] = [
+    ['TCP', (port) => ({ transport: Transport.TCP, options: { host: HOST, port } })],
+    ['REDIS', (port) => ({ transport: Transport.REDIS, options: { host: HOST, port } })],
+    [
+      'NATS',
+      (port) => ({ transport: Transport.NATS, options: { servers: `nats://${HOST}:${port}` } }),
+    ],
+    ['MQTT', (port) => ({ transport: Transport.MQTT, options: { host: HOST, port } })],
+    [
+      'RMQ',
+      (port) => ({
+        transport: Transport.RMQ,
+        options: { urls: [`amqp://${HOST}:${port}`], queue: 'test' },
+      }),
+    ],
+  ];
+  for (const [name, options] of unreachable) {
+    it(`answers 408 when the ${name} server is unreachable`, async () => {
+      const port = await freePort();
+      const body = options(port);
+      await request(t).post('/').send(body).expect(408);
+    });
+  }
 });
 
 class CollectingLogger implements LoggerService {
