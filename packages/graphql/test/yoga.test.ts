@@ -276,6 +276,27 @@ describe('BunYogaDriver', () => {
     expect(r.body).toEqual({ data: { quiet: 'QUIET' } });
   });
 
+  it('serves GraphiQL to a browser GET', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql', { headers: { accept: 'text/html' } });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('<title>Yoga GraphiQL</title>');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('does not serve sub-paths of the GraphQL endpoint', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql/anything', post('{ hello }'));
+      expect(res.status).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('serves a REST controller next to the GraphQL endpoint', async () => {
     const app = await boot();
     try {
