@@ -15,6 +15,10 @@ afterEach(async () => {
 const manifest = (tarball: string) =>
   new Response(Bun.spawn(['tar', '-xOzf', tarball, 'package/package.json']).stdout).text();
 
+const license = (tarball: string) =>
+  new Response(Bun.spawn(['tar', '-xOzf', tarball, 'package/LICENSE']).stdout).text();
+const rootLicense = await readFile(join(import.meta.dir, '..', 'LICENSE'), 'utf8');
+
 describe('pack', () => {
   // Needs dist/: `bun run test` runs after `bun run build`, locally and in CI.
   test('empacota os cinco pacotes na ordem de publicação, sem workspace:', async () => {
@@ -30,6 +34,8 @@ describe('pack', () => {
     ]);
     for (const file of files) {
       expect(await manifest(join(out, file))).not.toContain('workspace:');
+      // nestbun's MIT notice must travel with every published copy.
+      expect(await license(join(out, file))).toBe(rootLicense);
     }
   });
 
