@@ -1,3 +1,4 @@
+import { METHODS } from 'node:http';
 import { match, type MatchFunction } from 'path-to-regexp';
 import type { BunRequest } from './request.js';
 import type { BunResponse } from './response.js';
@@ -19,6 +20,8 @@ interface Layer {
   matcher: MatchFunction<Record<string, string>> | null;
   handler: Function;
   isError: boolean;
+  /** Express' `req.route` for a route layer: its path and methods (every method for `all()`). */
+  route?: { path: string; methods: Record<string, true> };
 }
 
 const VERBS = [
@@ -71,6 +74,11 @@ export class Router {
     const path = typeof args[0] === 'string' ? args[0] : '/';
     const handler = (typeof args[0] === 'string' ? args[1] : args[0]) as RequestHandler;
     this.add(method, path, handler, true);
+    const methods = method === null ? METHODS : [method];
+    this.layers[this.layers.length - 1]!.route = {
+      path,
+      methods: Object.fromEntries(methods.map((m) => [m.toLowerCase(), true])),
+    };
     return this;
   }
 
@@ -121,6 +129,7 @@ export class Router {
           }
           if (!matched) continue;
           req.params = matched.params ?? {};
+          if (layer.route) req.route = layer.route;
         } else {
           req.params = {};
         }
