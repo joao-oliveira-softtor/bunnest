@@ -24,7 +24,8 @@ import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
 import { map } from 'rxjs';
 import { BunAdapter } from '../packages/platform/src/index.js';
 
-const MEASURE_MS = 2000;
+const MEASURE_MS = 1000;
+const PASSES = 5;
 const WARMUP_REQUESTS = 2000;
 const serverMode = process.argv.includes('--server');
 
@@ -138,19 +139,31 @@ const scenarios: [string, number, () => Request][] = [
   ['not-found', 404, () => new Request(`${base}/missing`)],
 ];
 
-console.log(`| scenario (${serverMode ? 'server' : 'fetch'}) | req/s |\n| --- | --- |`);
 for (const [name, status, make] of scenarios) {
   const res = await send(make());
   if (res.status !== status) throw new Error(`${name}: expected ${status}, got ${res.status}`);
   await res.arrayBuffer();
   for (let i = 0; i < WARMUP_REQUESTS; i++) await (await send(make())).arrayBuffer();
-  let count = 0;
-  const start = performance.now();
-  let elapsed = 0;
-  while ((elapsed = performance.now() - start) < MEASURE_MS) {
-    await (await send(make())).arrayBuffer();
-    count++;
+}
+// Scenarios take turns, PASSES times each, so a slow spell of the machine hits all of them alike.
+const rates = new Map<string, number[]>();
+for (let pass = 0; pass < PASSES; pass++) {
+  for (const [name, , make] of scenarios) {
+    let count = 0;
+    const start = performance.now();
+    let elapsed = 0;
+    while ((elapsed = performance.now() - start) < MEASURE_MS) {
+      await (await send(make())).arrayBuffer();
+      count++;
+    }
+    rates.set(name, [...(rates.get(name) ?? []), (count / elapsed) * 1000]);
   }
-  console.log(`| ${name} | ${Math.round((count / elapsed) * 1000)} |`);
+}
+console.log(
+  `| scenario (${serverMode ? 'server' : 'fetch'}) | req/s (median of ${PASSES}) |\n| --- | --- |`,
+);
+for (const [name, list] of rates) {
+  const median = list.sort((a, b) => a - b)[list.length >> 1]!;
+  console.log(`| ${name} | ${Math.round(median)} |`);
 }
 await app.close();
