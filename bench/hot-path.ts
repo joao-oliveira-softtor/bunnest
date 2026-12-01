@@ -5,7 +5,7 @@
 // Two dirs run in ONE process, in paired ABBA slices, so machine load hits both builds alike
 // (separate processes of identical builds differed up to 14% on WSL). Without --server it drives
 // adapter.fetch(request); with it, the fetch handler given to Bun.serve (crosses server.ts).
-// A slice is a fixed number of requests (--slice, default 1000) timed in CPU microseconds
+// A slice is a fixed number of requests (--slice, default 10000) timed in CPU microseconds
 // (process.cpuUsage), so whole-second stalls of the machine do not count; ratios < 1 mean B is faster.
 import 'reflect-metadata';
 import {
@@ -36,12 +36,14 @@ const flag = (name: string, fallback: number) => {
   const at = args.indexOf(name);
   return at < 0 ? fallback : Number(args[at + 1]);
 };
-const PAIRS = flag('--pairs', 20);
-const SLICE = flag('--slice', 1000);
+const PAIRS = flag('--pairs', 30);
+const SLICE = flag('--slice', 10000);
 const dirs = args.filter(
   (a, i) => !a.startsWith('--') && args[i - 1] !== '--pairs' && args[i - 1] !== '--slice',
 );
 if (dirs.length === 0) dirs.push('packages/platform/src');
+if (!(PAIRS > 0 && SLICE > 0)) throw new Error('--pairs and --slice need a number above 0');
+if (dirs.length > 2) throw new Error(`at most two adapter dirs, got ${dirs.length}`);
 const repoRoot = resolve(import.meta.dir, '..');
 
 @Injectable()
@@ -185,11 +187,11 @@ for (const { send } of apps) {
   }
 }
 if (dirs.length > 1) {
-  const from = (dir: string) => Bun.resolveSync('@nestjs/core', resolve(repoRoot, dir));
-  const paths = [import.meta.dir, ...dirs].map((d) =>
-    d === import.meta.dir ? from('bench') : from(d),
+  const cores = new Set(
+    ['bench', ...dirs].map((d) => Bun.resolveSync('@nestjs/core', resolve(repoRoot, d))),
   );
-  console.log(`@nestjs/core shared by all builds: ${new Set(paths).size === 1} (${paths[0]})`);
+  if (cores.size > 1) throw new Error(`builds resolve different @nestjs/core: ${[...cores]}`);
+  console.log(`@nestjs/core shared by all builds: ${[...cores][0]}`);
 }
 
 // CPU microseconds per request over SLICE requests.
