@@ -125,7 +125,8 @@ interface AcceptSpec {
 function parseAccept(accept: string): AcceptSpec[] {
   const specs: AcceptSpec[] = [];
   accept.split(',').forEach((entry, index) => {
-    const [range = '', ...parts] = entry.trim().split(';');
+    const [rawRange = '', ...parts] = entry.trim().split(';');
+    const range = rawRange.trim();
     const slash = range.indexOf('/');
     if (slash === -1) return;
     const params: Record<string, string> = {};

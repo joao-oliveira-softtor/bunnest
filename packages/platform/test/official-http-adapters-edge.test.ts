@@ -384,6 +384,7 @@ describe('res.redirect Accept negotiation (Express accepts parity)', () => {
     ['text/*, text/html;q=0, text/plain;q=0.5', 'text/plain'],
     ['text/html,text/plain,text/html', 'text/plain'],
     ['text/html;q=0.5;level=1, text/plain;q=0.1', 'text/plain'],
+    ['text/html ; q=0.9, text/plain;q=0.1', 'text/html'],
   ])('should answer Accept "%s" in %s', async (accept, type) => {
     const res = await request(t).get('/redirect').set('accept', accept);
 
