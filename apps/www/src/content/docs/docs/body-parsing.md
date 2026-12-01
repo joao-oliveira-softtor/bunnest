@@ -5,7 +5,7 @@ description: Default parsers, limits, raw bodies, and adding text or binary pars
 
 ## Defaults
 
-JSON (`application/json` and `+json` types) and urlencoded bodies are parsed automatically, with a `100kb` limit, exactly like `@nestjs/platform-express`. Requests without a body, or with an unrecognized `Content-Type`, leave `req.body` undefined. A request with `Content-Length: 0` has a body, as in Express: JSON and urlencoded parse it as `{}`.
+JSON (`application/json` and `+json` types) and urlencoded bodies are parsed automatically, with a `100kb` limit, like `@nestjs/platform-express`, except that urlencoded bodies are flat unless you set `extended: true` (see [Nested urlencoded bodies](#nested-urlencoded-bodies)). Requests without a body, or with an unrecognized `Content-Type`, leave `req.body` undefined. A request with `Content-Length: 0` has a body, as in Express: JSON and urlencoded parse it as `{}`.
 
 - Invalid JSON → `400 Bad Request` with the parser message.
 - Top-level primitives (`"str"`, `42`) are rejected in strict mode, like body-parser.
@@ -22,6 +22,14 @@ The charset comes from the `Content-Type` parameter (name in any case, the first
 
 ```ts
 app.useBodyParser('urlencoded', { defaultCharset: 'iso-8859-1', charsetSentinel: true });
+```
+
+## Nested urlencoded bodies
+
+`@nestjs/platform-express` parses urlencoded bodies with `qs`, so `a[b]=1` becomes `{ a: { b: '1' } }`. The adapter keeps them flat (`{ 'a[b]': '1' }`) unless you opt in. `extended: true` needs `qs` installed (`bun add qs`); without it `useBodyParser` throws at startup. It parses like body-parser's extended mode: `parameterLimit` still applies, and input nested deeper than 32 levels answers `400` "The input exceeded the depth".
+
+```ts
+app.useBodyParser('urlencoded', { extended: true });
 ```
 
 Limits take `b`, `kb`, `mb`, `gb`, `tb` and `pb`, or `Infinity`.

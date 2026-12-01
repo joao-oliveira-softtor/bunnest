@@ -122,4 +122,4 @@ supertest needs a Node `http.Server`. Use the in-process `adapter.fetch()` inste
 
 ## 10. Things that behave slightly differently
 
-See [Differences from Express](../differences-from-express/). The short list: simple query-string parsing, `Buffer` return values sent as bytes, and route order that is first-match like Express.
+See [Differences from Express](../differences-from-express/). The short list: simple query-string parsing, flat urlencoded bodies (if your forms use nested fields like `a[b]=1`: `bun add qs` and `app.useBodyParser('urlencoded', { extended: true })`), `Buffer` return values sent as bytes, and route order that is first-match like Express.

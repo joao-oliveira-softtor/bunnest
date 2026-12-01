@@ -9,6 +9,10 @@ The adapter matches Express wherever a test might notice: default content types,
 
 `?tag=a&tag=b` → `{ tag: ['a', 'b'] }`. Nested syntax like `?filter[name]=x` stays as a literal key. Express 5 does this by default too, and the Nest Express adapter does not turn on `qs` either. For nesting, call `app.set('query parser', 'extended')` (or pass the `querystringParser` adapter option). `'extended'` needs `qs` installed (`bun add qs`): Express bundles it, the adapter does not, so through Nest's `app.set`, a missing `qs` makes the app fail at startup.
 
+## Urlencoded bodies are flat by default
+
+`a[b]=1` in a form body stays `{ 'a[b]': '1' }`. `@nestjs/platform-express` registers its urlencoded parser with `extended: true`, which nests it with `qs` as `{ a: { b: '1' } }`. For the same result call `app.useBodyParser('urlencoded', { extended: true })`. It needs `qs` installed (`bun add qs`): Express bundles it, the adapter does not, so a missing `qs` makes `useBodyParser` throw at startup. The extended mode follows body-parser (`parameterLimit`, a `400` past 32 levels of nesting). See [Body parsing](../body-parsing/#nested-urlencoded-bodies).
+
 ## `Buffer` return values are sent as bytes
 
 ```ts

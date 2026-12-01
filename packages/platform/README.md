@@ -49,6 +49,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `@Body` / `@Query` / `@Param` / `@Headers` / `@Ip` / `@Req` / `@Res` / `@Next` | ✅ |
 | JSON + urlencoded parsing, `rawBody`, `bodyParser: false`, `useBodyParser('text' \| 'raw')`, 413 limits | ✅ |
 | Body charsets like body-parser 2: `utf-*` JSON, iso-8859-1 and utf-16 text, 415 for the rest, urlencoded `defaultCharset`, `charsetSentinel`, `interpretNumericEntities`, `parameterLimit`, limits up to `tb`/`pb` | ✅ |
+| `useBodyParser('urlencoded', { extended: true })` nests with `qs` like body-parser (default is flat; needs `qs`) | ✅ |
 | Exception filters, 404 / 500 shapes identical to Express | ✅ |
 | Errors from middleware (`next(err)`, throw, rejection, http-errors-style, `{ statusCode, message }`) reach filters; 4xx http-errors become `HttpException` with the original error as `cause`, like Express 5 | ✅ |
 | Handler returning an `Error` with status >= 400 is sent as `{ statusCode, message }` | ✅ |
@@ -147,6 +148,7 @@ expect(res.status).toBe(200);
 ## Differences from Express you may notice
 
 - Query strings use Express 5's simple parser: repeated keys become arrays, no `a[b]=c` nesting. `app.set('query parser', 'extended')` enables nesting (needs `qs`).
+- Urlencoded bodies are flat: `a[b]=1` stays a literal key. `app.useBodyParser('urlencoded', { extended: true })` nests it like Express (needs `qs`).
 - Route registration order matters (first match wins), exactly as in Express. Declare `:id` routes after static siblings.
 - `Buffer` return values are sent as `application/octet-stream` bytes rather than JSON-encoded.
 - `Content-Type` strings get `charset=utf-8` when set through Nest or `res.set()`, but not through Node-level `res.setHeader()`, matching Express.

@@ -15,6 +15,7 @@ Every ✅ row has an integration test in `packages/platform/test` (WebSocket and
 | `@Body` / `@Query` / `@Param` / `@Headers` / `@Ip` / `@Req` / `@Res` / `@Next` | ✅ |
 | JSON + urlencoded parsing, `rawBody`, `bodyParser: false`, `useBodyParser('text' \| 'raw')`, 413 limits | ✅ |
 | Body charsets like body-parser 2: `utf-*` JSON, iso-8859-1 and utf-16 text, 415 for the rest, urlencoded `defaultCharset`, `charsetSentinel`, `interpretNumericEntities`, `parameterLimit`, limits up to `tb`/`pb` | ✅ |
+| `useBodyParser('urlencoded', { extended: true })` nests with `qs` like body-parser (default is flat; needs `qs`) | ✅ |
 | Exception filters, 404 / 500 shapes identical to Express | ✅ |
 | Errors from middleware (`next(err)`, throw, rejection, http-errors-style, `{ statusCode, message }`) reach filters; 4xx http-errors become `HttpException` with the original error as `cause`, like Express 5 | ✅ |
 | Handler returning an `Error` with status >= 400 is sent as `{ statusCode, message }` | ✅ |
