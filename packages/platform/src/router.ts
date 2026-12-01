@@ -1,5 +1,5 @@
 import { METHODS } from 'node:http';
-import { match, parse, type MatchFunction } from 'path-to-regexp';
+import { match, parse, type MatchFunction, type Text, type Token } from 'path-to-regexp';
 import type { BunRequest } from './request.js';
 import type { BunResponse } from './response.js';
 import { escapeHtml } from './utils.js';
@@ -38,20 +38,27 @@ function key(s: string): string {
 // ASCII-only literal is matched only by request text that lowercases to the same key.
 const LITERAL = /^[A-Za-z0-9._~%/-]*$/;
 
+function isSlashText(t: Token | undefined): t is Text {
+  return t?.type === 'text' && t.value.startsWith('/');
+}
+
+function makeBucket(exact: boolean, k: string): Layer['bucket'] {
+  return k === '' && !exact ? undefined : { exact, key: k };
+}
+
+/** Nest's mount form `/cats{/*path}`: the group starts with a slash, so `/cats` itself is the prefix. */
+function isSlashGroup(t: Token): boolean {
+  return t.type === 'group' && isSlashText(t.tokens[0]);
+}
+
 /** Where `matcher` can match, from the same pattern string it was built on. */
 function bucketOf(pattern: string, end: boolean): Layer['bucket'] {
   const [first, second, ...more] = parse(pattern).tokens;
-  if (first?.type !== 'text' || !first.value.startsWith('/') || !LITERAL.test(first.value))
-    return undefined;
+  if (!isSlashText(first) || !LITERAL.test(first.value)) return undefined;
   const text = first.value;
-  const bucket = (exact: boolean, k: string) =>
-    k === '' && !exact ? undefined : { exact, key: k };
-  if (!second) return bucket(end, key(text));
-  // Nest's mount form `/cats{/*path}`: the group starts with a slash, so `/cats` itself is the prefix.
-  const groupHead = second.type === 'group' ? second.tokens[0] : undefined;
-  if (!more.length && groupHead?.type === 'text' && groupHead.value.startsWith('/'))
-    return bucket(false, key(text));
-  return bucket(false, key(text.slice(0, text.lastIndexOf('/'))));
+  if (!second) return makeBucket(end, key(text));
+  if (!more.length && isSlashGroup(second)) return makeBucket(false, key(text));
+  return makeBucket(false, key(text.slice(0, text.lastIndexOf('/'))));
 }
 
 /** `s` cut before each `/` after the first character, longest first: `/a/b/c` → `/a/b`, `/a`. */
@@ -78,6 +85,100 @@ const VERBS = [
   'unlock',
 ] as const;
 type Verb = (typeof VERBS)[number];
+
+function methodMatches(layer: Layer, method: string): boolean {
+  return !layer.method || layer.method === method || (method === 'HEAD' && layer.method === 'GET');
+}
+
+/** Error layers run only after `next(err)`; `'route'` skips to the next route, not an error. */
+function isFailure(err: unknown): boolean {
+  return err !== undefined && err !== null && err !== 'route';
+}
+
+/** Error layers see only `next(err)`, other layers only a clean `next()`, and the method must fit. */
+function eligible(layer: Layer, err: unknown, method: string): boolean {
+  return layer.isError === isFailure(err) && methodMatches(layer, method);
+}
+
+function tagDecodeError(e: unknown): unknown {
+  if (e instanceof URIError) (e as { status?: number }).status = 400;
+  return e;
+}
+
+function hasLongParam(params: Record<string, unknown>, maxParamLength: number): boolean {
+  return Object.values(params).some((v) => typeof v === 'string' && v.length > maxParamLength);
+}
+
+/**
+ * The layer's `params` for `path`, or `null` when it does not match. A URIError from the matcher
+ * propagates. Only routes are limited (not middleware); a wildcard's array value is not. A route
+ * skipped for this alone leaves `paramTooLong` for the not-found handler to answer 414.
+ */
+function matchParams(
+  layer: Layer,
+  path: string,
+  req: BunRequest,
+  maxParamLength: number | undefined,
+): Record<string, string> | null {
+  if (!layer.matcher) return {};
+  const matched = layer.matcher(path);
+  if (!matched) return null;
+  const params = matched.params ?? {};
+  if (layer.route && maxParamLength !== undefined && hasLongParam(params, maxParamLength)) {
+    req.paramTooLong = true;
+    return null;
+  }
+  return params;
+}
+
+function bindMatch(layer: Layer, req: BunRequest, params: Record<string, string>): void {
+  req.params = params;
+  if (layer.route) req.route = layer.route;
+}
+
+function invokeLayer(
+  layer: Layer,
+  err: unknown,
+  req: BunRequest,
+  res: BunResponse,
+  next: NextFunction,
+): void {
+  try {
+    const result = layer.isError
+      ? (layer.handler as ErrorRequestHandler)(err, req, res, next)
+      : (layer.handler as RequestHandler)(req, res, next);
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      (result as Promise<unknown>).then(undefined, (asyncError) =>
+        next(asyncError ?? new Error('Handler rejected')),
+      );
+    }
+  } catch (syncError) {
+    next(syncError ?? new Error('Handler threw'));
+  }
+}
+
+/** Express' router "loosens" paths: `/users/` is registered as `/users`, then matches both.
+ * `use` layers always loosen; route layers only when not strict (Express' Layer). */
+function loosenedPattern(path: string | null, end: boolean, strict: boolean): string | null {
+  const matchAll = path === null || path === '/' || path === '';
+  if (matchAll && !end) return null;
+  return end && strict ? path! : path!.replace(/\/+$/, '') || '/';
+}
+
+function buildMatcher(
+  pattern: string | null,
+  end: boolean,
+  sensitive: boolean,
+  strict: boolean,
+): Layer['matcher'] {
+  if (pattern === null) return null;
+  return match<Record<string, string>>(pattern, {
+    end,
+    sensitive,
+    trailing: end ? !strict : true,
+    decode: decodeURIComponent,
+  });
+}
 
 /**
  * Express-style layer stack: middleware and routes in registration order,
@@ -159,20 +260,8 @@ export class Router {
 
   private add(method: string | null, path: string | null, handler: Function, end: boolean): void {
     if (typeof handler !== 'function') throw new TypeError('Router handlers must be functions');
-    const matchAll = path === null || path === '/' || path === '';
-    // Express' router "loosens" paths: `/users/` is registered as `/users`, then matches both.
-    // `use` layers always loosen; route layers only when not strict (Express' Layer).
-    const pattern =
-      matchAll && !end ? null : end && this.strict ? path! : path!.replace(/\/+$/, '') || '/';
-    const matcher =
-      pattern === null
-        ? null
-        : match<Record<string, string>>(pattern, {
-            end,
-            sensitive: this.caseSensitive,
-            trailing: end ? !this.strict : true,
-            decode: decodeURIComponent,
-          });
+    const pattern = loosenedPattern(path, end, this.strict);
+    const matcher = buildMatcher(pattern, end, this.caseSensitive, this.strict);
     const isError = handler.length === 4;
     const bucket = pattern === null || isError ? undefined : bucketOf(pattern, end);
     this.layers.push({ method, path, matcher, handler, isError, bucket });
@@ -243,60 +332,26 @@ export class Router {
       while (order ? pos < order.length : index < layers.length) {
         if (order) index = order[pos++]!;
         const layer = layers[index++]!;
-        if (layer.isError !== (err !== undefined && err !== null && err !== 'route')) continue;
-        if (
-          layer.method &&
-          layer.method !== method &&
-          !(method === 'HEAD' && layer.method === 'GET')
-        )
-          continue;
-
-        if (layer.matcher) {
-          let matched: ReturnType<typeof layer.matcher>;
-          try {
-            matched = layer.matcher(path);
-          } catch (decodeError) {
-            if (decodeError instanceof URIError) (decodeError as { status?: number }).status = 400;
-            return next(decodeError);
-          }
-          if (!matched) continue;
-          // Only routes are limited (not middleware); a wildcard's array value is not. A route skipped
-          // for this alone leaves `paramTooLong` for the not-found handler to answer 414.
-          if (
-            layer.route &&
-            maxParamLength !== undefined &&
-            Object.values(matched.params ?? {}).some(
-              (v) => typeof v === 'string' && v.length > maxParamLength,
-            )
-          ) {
-            req.paramTooLong = true;
-            continue;
-          }
-          req.params = matched.params ?? {};
-          if (layer.route) req.route = layer.route;
-        } else {
-          req.params = {};
-        }
-
+        if (!eligible(layer, err, method)) continue;
+        let params: Record<string, string> | null;
         try {
-          const result = layer.isError
-            ? (layer.handler as ErrorRequestHandler)(err, req, res, next)
-            : (layer.handler as RequestHandler)(req, res, next);
-          if (result && typeof (result as Promise<unknown>).then === 'function') {
-            (result as Promise<unknown>).then(undefined, (asyncError) =>
-              next(asyncError ?? new Error('Handler rejected')),
-            );
-          }
-        } catch (syncError) {
-          next(syncError ?? new Error('Handler threw'));
+          params = matchParams(layer, path, req, maxParamLength);
+        } catch (decodeError) {
+          return next(tagDecodeError(decodeError));
         }
-        return;
+        if (!params) continue;
+        bindMatch(layer, req, params);
+        return invokeLayer(layer, err, req, res, next);
       }
-      err ? this.finalError(err, req, res) : this.finalNotFound(req, res);
+      this.finish(err, req, res);
     };
 
     req.next = next;
     next();
+  }
+
+  private finish(err: unknown, req: BunRequest, res: BunResponse): void {
+    err ? this.finalError(err, req, res) : this.finalNotFound(req, res);
   }
 
   private finalNotFound(req: BunRequest, res: BunResponse): void {
