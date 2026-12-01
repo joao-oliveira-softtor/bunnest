@@ -399,6 +399,8 @@ describe('res.redirect Accept negotiation (Express accepts parity)', () => {
       expect(res.status).toBe(302);
       expect(res.headers.vary).toBe('Accept');
       expect(res.text).toBe('');
+      // Express's res.format default branch sets no Content-Type
+      expect(res.headers['content-type']).toBeUndefined();
     },
   );
 });

@@ -459,7 +459,7 @@ export class BunResponse extends Writable {
     } else if (type) {
       this.type('txt');
       this.send(note + address);
-    } else this.send('');
+    } else this.end('');
   }
 
   json(body: unknown): this {
