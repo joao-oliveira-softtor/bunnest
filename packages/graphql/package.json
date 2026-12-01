@@ -1,6 +1,6 @@
 {
   "name": "@softtor/bunnest-graphql",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "GraphQL drivers (Apollo Server and GraphQL Yoga) for @nestjs/graphql on @softtor/bunnest-platform",
   "license": "MIT",
   "type": "module",
@@ -47,7 +47,7 @@
     "bun": ">=1.4.0"
   },
   "peerDependencies": {
-    "@softtor/bunnest-platform": "1.0.0-rc.1",
+    "@softtor/bunnest-platform": "1.0.0-rc.2",
     "@nestjs/common": "^12.0.0",
     "@nestjs/core": "^12.0.0",
     "@nestjs/graphql": "^14.2.2",
