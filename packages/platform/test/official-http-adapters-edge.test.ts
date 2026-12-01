@@ -378,13 +378,19 @@ describe('res.redirect Accept negotiation (Express accepts parity)', () => {
     ['text/plain;q=0.8, text/*;q=0.8', 'text/plain'],
     ['text/*', 'text/plain'],
     ['*/*', 'text/plain'],
+    ['', 'text/plain'],
+    ['*/html', 'text/html'],
+    ['*/*, text/html;q=0', 'text/plain'],
+    ['text/*, text/html;q=0, text/plain;q=0.5', 'text/plain'],
+    ['text/html,text/plain,text/html', 'text/plain'],
+    ['text/html;q=0.5;level=1, text/plain;q=0.1', 'text/plain'],
   ])('should answer Accept "%s" in %s', async (accept, type) => {
     const res = await request(t).get('/redirect').set('accept', accept);
 
     expect(res.headers['content-type']).toStartWith(type);
   });
 
-  it.each(['text/html;level=1', 'text/html;q=abc', 'text/html;q=0', 'image/png', ''])(
+  it.each(['text/html;level=1', 'text/html;q=abc', 'text/html;q=0', 'image/png', '*/html;q=0'])(
     'should answer Accept "%s" with an empty body, as it matches neither type',
     async (accept) => {
       const res = await request(t).get('/redirect').set('accept', accept);

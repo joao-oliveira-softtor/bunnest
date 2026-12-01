@@ -108,42 +108,80 @@ export function escapeHtml(s: string): string {
 
 const REDIRECT_TYPES = ['text/plain', 'text/html'];
 
+interface AcceptSpec {
+  type: string;
+  subtype: string;
+  params: Record<string, string>;
+  q: number;
+  o: number;
+}
+
+// Transcribed from negotiator (lib/mediaType.js, Copyright 2012 Isaac Z. Schlueter, 2014 Federico
+// Romero, 2014-2015 Douglas Christopher Wilson; MIT) for the two types a redirect note can take.
+// shortcut: entries are split on every comma and an entry that does not parse is skipped, where
+// negotiator reads quoted parameter values whole and throws; upgrade if quoted commas matter.
+function parseAccept(accept: string): AcceptSpec[] {
+  const specs: AcceptSpec[] = [];
+  accept.split(',').forEach((entry, index) => {
+    const [range = '', ...parts] = entry.trim().split(';');
+    const slash = range.indexOf('/');
+    if (slash === -1) return;
+    const params: Record<string, string> = {};
+    for (const part of parts) {
+      const eq = part.indexOf('=');
+      if (eq === -1) continue;
+      params[part.slice(0, eq).trim().toLowerCase()] = part
+        .slice(eq + 1)
+        .trim()
+        .replace(/^"(.*)"$/, '$1');
+    }
+    const q = params.q ? parseFloat(params.q) : 1;
+    delete params.q;
+    specs.push({
+      type: range.slice(0, slash),
+      subtype: range.slice(slash + 1),
+      params,
+      q,
+      o: index,
+    });
+  });
+  return specs;
+}
+
+function specify(type: string, spec: AcceptSpec, i: number) {
+  const [t = '', sub = ''] = type.split('/');
+  let s = 0;
+  if (spec.type.toLowerCase() === t) s |= 4;
+  else if (spec.type !== '*') return null;
+  if (spec.subtype.toLowerCase() === sub) s |= 2;
+  else if (spec.subtype !== '*') return null;
+  const keys = Object.keys(spec.params);
+  // the candidates have no parameters, so only a "*" value or an empty one matches
+  if (keys.length > 0) {
+    if (keys.every((k) => spec.params[k] === '*' || (spec.params[k] || '') === '')) s |= 1;
+    else return null;
+  }
+  return { i, o: spec.o, q: spec.q, s };
+}
+
 /**
- * The type `res.redirect()` answers in for an Accept header, as Express's `res.format()`
- * with `text` and `html` (the `accepts` package): highest q, then the most specific range
- * (exact type, `type/*`, `*\/*`), then the order in the header, then the candidate order.
- * Undefined: neither. A range with a parameter other than q, or a q that is not > 0, never matches.
+ * The type `res.redirect()` answers in for an Accept header: what Express's `res.format()` with
+ * `text` and `html` picks through `accepts`. Undefined when neither is acceptable.
  */
 export function negotiateRedirectType(accept: string | undefined): string | undefined {
-  const entries = (accept === undefined ? '*/*' : accept).split(',').map((part, index) => {
-    const [range = '', ...params] = part.trim().toLowerCase().split(';');
-    let q = 1;
-    let extra = false;
-    for (const p of params) {
-      const [key, value = ''] = p.split('=').map((x) => x.trim());
-      if (key === 'q') {
-        q = parseFloat(value);
-        break;
+  const accepts = parseAccept(accept || '*/*');
+  const priorities = REDIRECT_TYPES.map((type, index) => {
+    let priority = { i: index, o: -1, q: 0, s: 0 };
+    for (const a of accepts) {
+      const spec = specify(type, a, index);
+      if (spec && (priority.s - spec.s || priority.q - spec.q || priority.o - spec.o) < 0) {
+        priority = spec;
       }
-      extra = true;
     }
-    return { range: range.trim(), q, extra, index };
+    return priority;
   });
-  const specificity = (range: string, type: string) =>
-    range === type ? 6 : range === `${type.split('/')[0]}/*` ? 4 : range === '*/*' ? 0 : -1;
-  return REDIRECT_TYPES.map((type, order) => {
-    const hit = entries
-      .map((e) => ({ ...e, s: e.extra ? -1 : specificity(e.range, type) }))
-      .filter((e) => e.s >= 0 && e.q > 0)
-      .sort((a, b) => b.s - a.s || b.q - a.q || a.index - b.index)[0];
-    return { type, order, hit };
-  })
-    .filter((c) => c.hit)
-    .sort(
-      (a, b) =>
-        b.hit!.q - a.hit!.q ||
-        b.hit!.s - a.hit!.s ||
-        a.hit!.index - b.hit!.index ||
-        a.order - b.order,
-    )[0]?.type;
+  const best = priorities
+    .filter((p) => p.q > 0)
+    .sort((a, b) => b.q - a.q || b.s - a.s || a.o - b.o || a.i - b.i)[0];
+  return best && REDIRECT_TYPES[best.i];
 }
