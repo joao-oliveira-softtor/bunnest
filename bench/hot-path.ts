@@ -1,10 +1,12 @@
 // In-process hot-path measurement through the full Nest pipeline (guard, interceptor, pipes, router):
 // numbers are relative (compare two builds on one machine), never published.
-// Usage: bun bench/hot-path.ts [--server] [--pairs N] [<dirA> [<dirB>]]
+// Usage: bun bench/hot-path.ts [--server] [--pairs N] [--slice N] [<dirA> [<dirB>]]
 // Each dir holds an adapter `src` tree (default packages/platform/src), relative to the repo root.
 // Two dirs run in ONE process, in paired ABBA slices, so machine load hits both builds alike
 // (separate processes of identical builds differed up to 14% on WSL). Without --server it drives
 // adapter.fetch(request); with it, the fetch handler given to Bun.serve (crosses server.ts).
+// A slice is a fixed number of requests (--slice, default 1000) timed in CPU microseconds
+// (process.cpuUsage), so whole-second stalls of the machine do not count; ratios < 1 mean B is faster.
 import 'reflect-metadata';
 import {
   BadRequestException,
@@ -27,13 +29,18 @@ import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
 import { map } from 'rxjs';
 import { resolve } from 'node:path';
 
-const SLICE_MS = 200;
 const WARMUP_REQUESTS = 2000;
 const args = process.argv.slice(2);
 const serverMode = args.includes('--server');
-const pairsAt = args.indexOf('--pairs');
-const PAIRS = pairsAt < 0 ? 20 : Number(args[pairsAt + 1]);
-const dirs = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--pairs');
+const flag = (name: string, fallback: number) => {
+  const at = args.indexOf(name);
+  return at < 0 ? fallback : Number(args[at + 1]);
+};
+const PAIRS = flag('--pairs', 20);
+const SLICE = flag('--slice', 1000);
+const dirs = args.filter(
+  (a, i) => !a.startsWith('--') && args[i - 1] !== '--pairs' && args[i - 1] !== '--slice',
+);
 if (dirs.length === 0) dirs.push('packages/platform/src');
 const repoRoot = resolve(import.meta.dir, '..');
 
@@ -185,44 +192,47 @@ if (dirs.length > 1) {
   console.log(`@nestjs/core shared by all builds: ${new Set(paths).size === 1} (${paths[0]})`);
 }
 
+// CPU microseconds per request over SLICE requests.
 async function slice(send: Send, make: () => Request) {
-  let count = 0;
-  const start = performance.now();
-  let elapsed = 0;
-  while ((elapsed = performance.now() - start) < SLICE_MS) {
-    await (await send(make())).arrayBuffer();
-    count++;
-  }
-  return (count / elapsed) * 1000;
+  const start = process.cpuUsage();
+  for (let i = 0; i < SLICE; i++) await (await send(make())).arrayBuffer();
+  const { user, system } = process.cpuUsage(start);
+  return (user + system) / SLICE;
 }
 
-const median = (list: number[]) => [...list].sort((a, b) => a - b)[list.length >> 1]!;
+const quantile = (list: number[], q: number) =>
+  [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * q))]!;
+const median = (list: number[]) => quantile(list, 0.5);
 // Scenarios take turns pair by pair, so a slow spell of the machine hits all of them alike.
-// rates[scenario][app] = req/s per slice; ABBA: even pairs run A then B, odd pairs B then A.
-const rates = scenarios.map(() => apps.map(() => [] as number[]));
+// cost[scenario][app] = µs/req per slice; ABBA: even pairs run A then B, odd pairs B then A.
+const cost = scenarios.map(() => apps.map(() => [] as number[]));
 for (let pair = 0; pair < PAIRS; pair++) {
   for (const [s, [, , make]] of scenarios.entries()) {
     const order = apps.map((_, i) => i);
     if (pair % 2) order.reverse();
-    for (const a of order) rates[s]![a]!.push(await slice(apps[a]!.send, make));
+    for (const a of order) cost[s]![a]!.push(await slice(apps[a]!.send, make));
   }
 }
 
 const mode = serverMode ? 'server' : 'fetch';
+const f = (n: number) => n.toFixed(3);
 if (apps.length === 1) {
-  console.log(`| scenario (${mode}) | req/s (median of ${PAIRS}) |\n| --- | --- |`);
-  for (const [s, [name]] of scenarios.entries())
-    console.log(`| ${name} | ${Math.round(median(rates[s]![0]!))} |`);
-} else {
   console.log(
-    `| scenario (${mode}, ${PAIRS} pairs) | A median req/s | B median req/s | median B/A | B/A min..max |\n| --- | --- | --- | --- | --- |`,
+    `| scenario (${mode}) | µs/req (median of ${PAIRS}) | req/s equivalent |\n| --- | --- | --- |`,
   );
   for (const [s, [name]] of scenarios.entries()) {
-    const [ra, rb] = [rates[s]![0]!, rates[s]![1]!];
-    const ratios = ra.map((x, i) => rb[i]! / x);
-    const f = (n: number) => n.toFixed(3);
+    const us = median(cost[s]![0]!);
+    console.log(`| ${name} | ${us.toFixed(2)} | ${Math.round(1e6 / us)} |`);
+  }
+} else {
+  console.log(
+    `| scenario (${mode}, ${PAIRS} pairs x ${SLICE}) | A median µs/req | B median µs/req | median B/A | B/A p25..p75 |\n| --- | --- | --- | --- | --- |`,
+  );
+  for (const [s, [name]] of scenarios.entries()) {
+    const [ca, cb] = [cost[s]![0]!, cost[s]![1]!];
+    const ratios = ca.map((x, i) => cb[i]! / x);
     console.log(
-      `| ${name} | ${Math.round(median(ra))} | ${Math.round(median(rb))} | ${f(median(ratios))} | ${f(Math.min(...ratios))}..${f(Math.max(...ratios))} |`,
+      `| ${name} | ${median(ca).toFixed(2)} | ${median(cb).toFixed(2)} | ${f(median(ratios))} | ${f(quantile(ratios, 0.25))}..${f(quantile(ratios, 0.75))} |`,
     );
   }
 }
