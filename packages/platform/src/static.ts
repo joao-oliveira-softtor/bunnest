@@ -1,7 +1,8 @@
+import type { Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, normalize, resolve, sep } from 'node:path';
 import type { RequestHandler } from './router.js';
-import { isFresh, toSeconds } from './send.js';
+import { sendStat } from './send.js';
 
 export interface StaticOptions {
   /** URL prefix the files are mounted under, e.g. `/public`. */
@@ -21,7 +22,9 @@ export interface StaticOptions {
   etag?: boolean;
   lastModified?: boolean;
   /** Extra headers, or a function to set them per file. */
-  setHeaders?: (res: import('./response.js').BunResponse, path: string) => void;
+  setHeaders?: (res: import('./response.js').BunResponse, path: string, stat: Stats) => void;
+  /** Advertise and honor `Range` requests. Default `true`. */
+  acceptRanges?: boolean;
 }
 
 /** Serves a directory with `Bun.file()`; a small `serve-static` for the Bun adapter. */
@@ -34,7 +37,6 @@ export function serveStatic(root: string, options: StaticOptions = {}): RequestH
   const useEtag = options.etag ?? true;
   const useLastModified = options.lastModified ?? true;
   const dotfiles = options.dotfiles ?? 'ignore';
-  const maxAgeSeconds = toSeconds(options.maxAge);
 
   return async function staticHandler(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
@@ -60,6 +62,7 @@ export function serveStatic(root: string, options: StaticOptions = {}): RequestH
       return next();
     }
 
+    // Separate from sendFile's checks: static falls through with next(); sendFile raises errors and checks the absolute path.
     let filePath = normalize(join(rootDir, decoded));
     if (filePath !== rootDir && !filePath.startsWith(rootDir + sep)) return next();
 
@@ -79,28 +82,15 @@ export function serveStatic(root: string, options: StaticOptions = {}): RequestH
       return fallthrough ? next() : res.status(404).type('txt').send('Not Found');
     }
 
-    const file = Bun.file(filePath);
-    const etag = useEtag
-      ? `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`
-      : undefined;
-    const lastModified = useLastModified ? new Date(info.mtimeMs).toUTCString() : undefined;
-
-    if (etag) res.setHeader('ETag', etag);
-    if (lastModified) res.setHeader('Last-Modified', lastModified);
-    if (maxAgeSeconds !== undefined) {
-      res.setHeader(
-        'Cache-Control',
-        `public, max-age=${maxAgeSeconds}${options.immutable ? ', immutable' : ''}`,
-      );
-    }
-    options.setHeaders?.(res, filePath);
-
-    if (isFresh(req.headers, etag, info.mtimeMs)) {
-      res.removeHeader('Content-Length');
-      return res.status(304).end();
-    }
-
-    res.sendBunFile(file);
+    options.setHeaders?.(res, filePath, info);
+    const sent = sendStat(req, res, filePath, info, {
+      etag: useEtag,
+      lastModified: useLastModified,
+      acceptRanges: options.acceptRanges,
+      maxAge: options.maxAge,
+      immutable: options.immutable,
+    });
+    if (!sent) res.status(416).end();
   };
 }
 
