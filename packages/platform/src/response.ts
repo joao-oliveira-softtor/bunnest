@@ -777,6 +777,7 @@ function cookieDomain(domain: string | undefined): string {
 }
 
 function cookiePath(path: string): string {
+  if (!path) return '';
   if (!pathValueRegExp.test(path)) throw new TypeError('option path is invalid');
   return `; Path=${path}`;
 }

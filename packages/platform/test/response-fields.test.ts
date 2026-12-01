@@ -444,8 +444,7 @@ describe('BunResponse fields and branches', () => {
     expect([head, maxAge, path]).toEqual(['a=b', 'Max-Age=60', 'Path=/']);
     const wait = Date.parse(expires!.slice('Expires='.length)) - Date.now();
     expect(Math.abs(wait - 60000)).toBeLessThan(5000);
-    // pinned: Express would leave the attribute out for an empty path
-    expect(b).toBe('b=v; Path=');
+    expect(b).toBe('b=v');
     expect(c).toBe('c=v; Path=/; SameSite=Strict');
     expect(d).toBe('d=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
   });
