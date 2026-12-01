@@ -330,6 +330,30 @@ describe('BunHttpServer', () => {
       expect(sleeps).toContain(5);
     });
 
+    it('a request that arrives while a graceful close drains asks to close its connection', async () => {
+      const gate = defer();
+      const started = defer();
+      const server = track(
+        open(async (req) => {
+          if (new URL(req.url).pathname !== '/slow') return new Response('fast');
+          started.resolve();
+          await gate.promise;
+          return new Response('done');
+        }),
+      );
+      const fastUrl = urlOf(server, '/fast');
+      const inFlight = fetch(urlOf(server, '/slow')).then((r) => r.text());
+      await started.promise;
+      const done = closed(server);
+      server.close();
+      const during = await fetch(fastUrl);
+      expect(await during.text()).toBe('fast');
+      expect(during.headers.get('connection')).toBe('close');
+      gate.resolve();
+      expect(await inFlight).toBe('done');
+      await done;
+    });
+
     it('shutdownTimeout 0 does not wait at all', async () => {
       const gate = defer();
       const started = defer();

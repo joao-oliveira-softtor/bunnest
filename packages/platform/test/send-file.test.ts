@@ -125,6 +125,7 @@ describe('res.sendFile / res.download', () => {
     await mkdir(join(DIR, 'folder'), { recursive: true });
     await writeFile(join(DIR, 'hello.txt'), 'hello from a file');
     await writeFile(join(DIR, '.env'), 'X=1');
+    await writeFile(join(DIR, 'empty.txt'), '');
     await writeFile(join(base, 'secret.txt'), 'secret');
     t = await bootstrap(FilesModule);
   });
@@ -284,6 +285,8 @@ describe('res.sendFile / res.download', () => {
     ['bytes=6-2', 200, null, 'hello from a file'],
     ['bytes=-', 200, null, 'hello from a file'],
     ['bytes=abc', 200, null, 'hello from a file'],
+    // Only plain spaces may precede the unit; a form feed is not one.
+    ['\fbytes=0-4', 200, null, 'hello from a file'],
   ])('range %s gives %d', async (range, status, contentRange, body) => {
     const r = await t.adapter.fetch(
       new Request('http://localhost/files/hello.txt', { headers: { range } }),
@@ -291,6 +294,14 @@ describe('res.sendFile / res.download', () => {
     expect(r.status).toBe(status);
     expect(r.headers.get('content-range')).toBe(contentRange);
     if (body !== undefined) expect(await r.text()).toBe(body);
+  });
+
+  it('answers 416 to a suffix range on an empty file', async () => {
+    const r = await t.adapter.fetch(
+      new Request('http://localhost/files/empty.txt', { headers: { range: 'bytes=-5' } }),
+    );
+    expect(r.status).toBe(416);
+    expect(r.headers.get('content-range')).toBe('bytes */0');
   });
 
   it('escapes quote characters in a non-ASCII download name', async () => {

@@ -184,6 +184,14 @@ describe('body charsets', () => {
       expect(await text(form, 'a=%26%239786%3B')).toBe('{"a":"☺"}');
     });
 
+    it('should decode numeric entities in a value with an empty key', async () => {
+      t = await useParser('urlencoded', {
+        defaultCharset: 'iso-8859-1',
+        interpretNumericEntities: true,
+      });
+      expect(await text(form, '=%26%239786%3B')).toBe('{"":"☺"}');
+    });
+
     it('should keep numeric entities without interpretNumericEntities', async () => {
       t = await useParser('urlencoded', { defaultCharset: 'iso-8859-1' });
       expect(await text(form, 'a=%26%239786%3B')).toBe('{"a":"&#9786;"}');
@@ -293,6 +301,13 @@ describe('body charsets', () => {
         'little-endian pairs that outnumber a big-endian-looking one',
         [0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x00, 0x01],
         'ABCĀ',
+      ],
+      ['a pair of two zero bytes, no sign of big-endian', [0, 0, 0, 0, 0x41, 0], '\0\0A'],
+      ['a lone big-endian pair of 0001', [0x00, 0x01], '\u0001'],
+      [
+        'little-endian pairs with a big-endian pair between them, read by their own bytes',
+        [0x41, 0x00, 0x00, 0x41, 0x41, 0x00],
+        'A䄀A',
       ],
       [
         'a mix where the zero before the pair decides, read as big-endian',
