@@ -176,6 +176,17 @@ const scenarios: [string, number, () => Request][] = [
   ['not-found', 404, () => new Request(`${base}/missing`, { headers: browser })],
 ];
 
+// A second copy of Nest between builds would skew the comparison: check before building anything.
+if (dirs.length > 1) {
+  for (const pkg of ['@nestjs/core', '@nestjs/common']) {
+    const found = new Set(
+      ['bench', ...dirs].map((d) => Bun.resolveSync(pkg, resolve(repoRoot, d))),
+    );
+    if (found.size > 1) throw new Error(`builds resolve different ${pkg}: ${[...found]}`);
+    console.log(`${pkg} shared by all builds: ${[...found][0]}`);
+  }
+}
+
 const apps = [];
 for (const dir of dirs) apps.push(await makeApp(dir));
 for (const { send } of apps) {
@@ -186,14 +197,6 @@ for (const { send } of apps) {
     for (let i = 0; i < WARMUP_REQUESTS; i++) await (await send(make())).arrayBuffer();
   }
 }
-if (dirs.length > 1) {
-  const cores = new Set(
-    ['bench', ...dirs].map((d) => Bun.resolveSync('@nestjs/core', resolve(repoRoot, d))),
-  );
-  if (cores.size > 1) throw new Error(`builds resolve different @nestjs/core: ${[...cores]}`);
-  console.log(`@nestjs/core shared by all builds: ${[...cores][0]}`);
-}
-
 // CPU microseconds per request over SLICE requests.
 async function slice(send: Send, make: () => Request) {
   const start = process.cpuUsage();
