@@ -75,7 +75,9 @@ interface Target {
 }
 
 async function boot(name: Name, moduleOptions?: object): Promise<Target> {
-  const dir = mkdtempSync(join(tmpdir(), `bunnest-upload-${name}-`));
+  // dest sits two folders below a root the test owns, so the abuse tests never look in the shared tmpdir
+  const root = mkdtempSync(join(tmpdir(), `bunnest-upload-${name}-`));
+  const dir = mkdtempSync(join(mkdtempSync(join(root, 'm-')), 'd-'));
   const module = createUploadModule(apis[name], dir, moduleOptions);
   const app = await NestFactory.create(
     module,
@@ -88,7 +90,8 @@ async function boot(name: Name, moduleOptions?: object): Promise<Target> {
 }
 
 const removeDirs = (dir: string) => {
-  for (const path of [dir, engineDir(dir)]) rmSync(path, { recursive: true, force: true });
+  for (const path of [join(dir, '../..'), dir, engineDir(dir)])
+    rmSync(path, { recursive: true, force: true });
 };
 
 async function waitFor(fn: () => void, timeoutMs = 3000) {
