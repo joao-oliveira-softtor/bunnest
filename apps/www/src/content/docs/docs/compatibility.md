@@ -3,7 +3,7 @@ title: Compatibility
 description: NestJS Bun compatibility table. Which Nest features and ecosystem packages (swagger, testing, SSE, static files) work on the bunnest adapter.
 ---
 
-Every ✅ row has an integration test in `packages/platform/test` that boots a real Nest app on the adapter.
+Every ✅ row has an integration test in `packages/platform/test` (WebSocket and Socket.IO rows: in `packages/ws/test` and `packages/socket.io/test`) that boots a real Nest app on the adapter.
 
 ## NestJS features
 
@@ -23,13 +23,12 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | CORS (`app.enableCors`), with headers on middleware errors and ended responses, preflight before middleware, dynamic options delegate | ✅ |
 | `@Redirect`, `@Header`, `@HttpCode`, `res.cookie()` / `clearCookie()`, `setCookie` | ✅ |
 | `@Cookies()` / `@SignedCookies()` with `cookies: { secret }` (rotated secrets), `setCookie()` / `clearCookie()` | ✅ |
-| Server-Sent Events with disconnect detection | ✅ |
+| Server-Sent Events with disconnect detection, and `Observable` responses, as in the official Nest suite | ✅ |
 | `StreamableFile`, manual `res.write()` streaming | ✅ |
 | Static assets with ETag / Last-Modified / 304, byte ranges (206 / 416), `extensions` | ✅ |
 | `res.sendFile()` / `res.download()` with `root`, ranges, ETag / 304, 404, directory fall-through and callback | ✅ |
 | `StreamableFile` edge cases: `HEAD`, 204/304, client disconnect, mid-stream failure | ✅ |
 | Handler returning a `Response`, `ReadableStream`, async iterable or `Readable` | ✅ |
-| SSE and `Observable` responses, as in the official Nest suite | ✅ |
 | A header value Node rejects (for example `'€'`) answers 500 | ✅ |
 | Backpressure: a streamed response stops pulling its source while the client does not read | ✅ |
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
@@ -70,7 +69,7 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | `helmet` | ✅ `app.use(helmet())` |
 | `cookie-parser` | ✅ `app.use(cookieParser(secret))`, `req.cookies` / `req.signedCookies` |
 | `cors` | ✅ used internally |
-| `@nestjs/cache-manager` | ✅ `CacheInterceptor`: GET cached, other methods not |
+| `@nestjs/cache-manager` | ✅ `CacheInterceptor`: GET cached, POST not |
 | `@nestjs/microservices` | ✅ TCP transport in a hybrid app (other transports untested) |
 | `compression` | ✅ `app.use(compression())`: gzip over the threshold, streamed `res.write()` bodies |
 | `express-session` | ✅ cookie session: login, restore, destroy |
