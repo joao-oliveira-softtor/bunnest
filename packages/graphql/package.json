@@ -79,6 +79,8 @@
     "@nestjs/core": "12.6.3",
     "@nestjs/graphql": "14.2.2",
     "@softtor/bunnest-platform": "workspace:*",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.15.1",
     "graphql": "16.13.2",
     "graphql-yoga": "6.1.1",
     "reflect-metadata": "0.2.2",
