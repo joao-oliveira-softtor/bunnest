@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { Readable, pipeline } from 'node:stream';
 import { printSchema } from 'graphql';
 import { YogaDriver, type YogaDriverConfig } from '@graphql-yoga/nestjs';
 
@@ -58,8 +58,8 @@ async function handle(yoga: { fetch: Function }, req: any, res: any): Promise<vo
   const type = r.headers.get('content-type') ?? '';
   if (!r.body) res.end();
   else if (type.includes('text/event-stream') || type.includes('multipart/mixed')) {
-    // A client disconnect destroys `res`, pipe destroys the Readable, which cancels the web stream
-    // and ends the subscription's iterator.
-    Readable.fromWeb(r.body as any).pipe(res);
+    // pipeline (unlike pipe) destroys the Readable when `res` closes, which cancels Yoga's stream and
+    // runs the subscription's finally; the no-op callback absorbs the expected disconnect error.
+    pipeline(Readable.fromWeb(r.body as any), res, () => {});
   } else res.send(Buffer.from(await r.arrayBuffer()));
 }
