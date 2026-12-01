@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import {
   Body,
   Controller,
+  Injectable,
   type INestApplication,
   Module,
   Post,
@@ -20,7 +21,13 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as bunPlatform from '../src/index.js';
-import { BunAdapter, FileInterceptor, MulterModule, NoFilesInterceptor } from '../src/index.js';
+import {
+  BunAdapter,
+  FileInterceptor,
+  MulterModule,
+  type MulterOptionsFactory,
+  NoFilesInterceptor,
+} from '../src/index.js';
 import { loadMulter } from '../src/multer/multer/multer.utils.js';
 import { bootstrap } from './helpers.js';
 import { createUploadModule, engineDir, type UploadApi } from './upload.module.js';
@@ -943,21 +950,18 @@ describe('File upload: Express (multer) and Bun parity', () => {
 });
 
 describe('MulterModule.registerAsync', () => {
-  test('applies the options of the factory', async () => {
-    @Controller()
-    class Plain {
-      @Post('up')
-      @UseInterceptors(FileInterceptor('f'))
-      up(@UploadedFile() uploaded: { size: number }) {
-        return { size: uploaded.size };
-      }
+  @Controller()
+  class Plain {
+    @Post('up')
+    @UseInterceptors(FileInterceptor('f'))
+    up(@UploadedFile() uploaded: { size: number }) {
+      return { size: uploaded.size };
     }
-    @Module({
-      imports: [MulterModule.registerAsync({ useFactory: () => ({ limits: { fileSize: 2 } }) })],
-      controllers: [Plain],
-    })
-    class AsyncModule {}
-    const t = await bootstrap(AsyncModule);
+  }
+
+  // The 2-byte limit is applied: 3 bytes are refused with 413, 2 pass.
+  const expectLimitOfTwo = async (module: new () => unknown) => {
+    const t = await bootstrap(module);
     try {
       const big = await t.fetch(
         '/up',
@@ -972,6 +976,49 @@ describe('MulterModule.registerAsync', () => {
     } finally {
       await t.close();
     }
+  };
+
+  test('applies the options of the factory', async () => {
+    @Module({
+      imports: [MulterModule.registerAsync({ useFactory: () => ({ limits: { fileSize: 2 } }) })],
+      controllers: [Plain],
+    })
+    class AsyncModule {}
+    await expectLimitOfTwo(AsyncModule);
+  });
+
+  test('applies the options of a useClass factory', async () => {
+    @Injectable()
+    class OptionsFactory implements MulterOptionsFactory {
+      createMulterOptions() {
+        return { limits: { fileSize: 2 } };
+      }
+    }
+    @Module({
+      imports: [MulterModule.registerAsync({ useClass: OptionsFactory })],
+      controllers: [Plain],
+    })
+    class ClassModule {}
+    await expectLimitOfTwo(ClassModule);
+  });
+
+  test('applies the options of a useExisting factory', async () => {
+    @Injectable()
+    class OptionsFactory implements MulterOptionsFactory {
+      createMulterOptions() {
+        return { limits: { fileSize: 2 } };
+      }
+    }
+    @Module({ providers: [OptionsFactory], exports: [OptionsFactory] })
+    class OptionsModule {}
+    @Module({
+      imports: [
+        MulterModule.registerAsync({ imports: [OptionsModule], useExisting: OptionsFactory }),
+      ],
+      controllers: [Plain],
+    })
+    class ExistingModule {}
+    await expectLimitOfTwo(ExistingModule);
   });
 });
 
