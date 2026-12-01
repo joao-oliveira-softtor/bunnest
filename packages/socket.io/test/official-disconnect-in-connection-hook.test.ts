@@ -211,7 +211,7 @@ describe('WebSocketGateway - disconnect from the connection hook', () => {
       namespace: '/room-1',
     });
     if (!socket.connected) {
-      await new Promise((resolve) => socket.once('connect', resolve));
+      await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
     }
 
     expect(calls).toEqual(['room connect', 'other room connect']);

@@ -23,7 +23,7 @@ function kickGuests(server: Server, client: ServerSocket) {
 
 @WebSocketGateway()
 class KickingRoomGateway {
-  @WebSocketServer() server: Server;
+  @WebSocketServer() server!: Server;
 
   handleDisconnect(client: ServerSocket) {
     calls.push(`room: ${nameOf(client)}`);
@@ -47,7 +47,7 @@ class PresenceGateway {
 
 @WebSocketGateway()
 class KickingPresenceGateway {
-  @WebSocketServer() server: Server;
+  @WebSocketServer() server!: Server;
 
   handleDisconnect(client: ServerSocket) {
     calls.push(`presence: ${nameOf(client)}`);
@@ -83,7 +83,7 @@ describe('WebSocketGateway - disconnect from the disconnect hook', () => {
           }),
       ),
     );
-    sockets[0].disconnect();
+    sockets[0]!.disconnect();
     // Both clients are reported to both gateways
     await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(4));
     // ... and nothing more comes after them

@@ -30,7 +30,7 @@ describe('WebSocketGateway - binary messages', () => {
       forceNew: true,
       reconnection: false,
     });
-    await new Promise((resolve) => socket.once('connect', resolve));
+    await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
   });
 
   afterEach(async () => {
