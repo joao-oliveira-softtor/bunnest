@@ -897,7 +897,7 @@ describe('File upload: Express (multer) and Bun parity', () => {
       });
     }
 
-    test('answers 413 without running the handler above serve.maxRequestBodySize', async () => {
+    test('Bun.serve answers 413 above serve.maxRequestBodySize before any handler runs', async () => {
       let ran = false;
       @Controller()
       class Capped {
