@@ -54,9 +54,10 @@ export function createBodyParser(
   let parameterLimit = PARAMETER_LIMIT;
   if (kind === 'urlencoded' && options.parameterLimit !== undefined) {
     parameterLimit = options.parameterLimit;
-    if (Number.isNaN(parameterLimit) || parameterLimit < 1)
+    // Global isNaN/isFinite coerce, as body-parser does: '2' works, 'abc' throws
+    if (isNaN(parameterLimit) || parameterLimit < 1)
       throw new TypeError('option parameterLimit must be a positive number');
-    if (Number.isFinite(parameterLimit)) parameterLimit |= 0;
+    if (isFinite(parameterLimit)) parameterLimit |= 0;
   }
 
   const read: RequestHandler = async (req, _res, next) => {

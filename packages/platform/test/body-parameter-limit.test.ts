@@ -61,7 +61,13 @@ function suite(title: string, options: object | undefined, body: string, expecte
 describe('urlencoded parameterLimit', () => {
   suite('allows pairs up to the limit', { parameterLimit: 2 }, 'a=1&b=2', 201);
   suite('answers 413 above the limit', { parameterLimit: 2 }, 'a=1&b=2&c=3', 413);
-  suite('truncates a fractional limit', { parameterLimit: 2.9 }, 'a=1&b=2&c=3', 413);
+  suite('accepts a fractional limit', { parameterLimit: 2.9 }, 'a=1&b=2&c=3', 413);
+  suite(
+    'coerces a numeric string like Express',
+    { parameterLimit: '2' as never },
+    'a=1&b=2&c=3',
+    413,
+  );
   suite('Infinity lifts the limit', { parameterLimit: Infinity }, fields(1500), 201);
   suite('defaults to 1000', undefined, fields(1001), 413);
   suite('accepts 1000 by default', undefined, fields(1000), 201);
@@ -91,6 +97,16 @@ describe('urlencoded parameterLimit', () => {
       );
     });
   }
+
+  test('rejects a non-numeric string at registration', async () => {
+    const app = await NestFactory.create(EchoModule, new BunAdapter(), {
+      logger: false,
+      abortOnError: false,
+    });
+    expect(() => app.useBodyParser('urlencoded', { parameterLimit: 'abc' as never })).toThrow(
+      new TypeError('option parameterLimit must be a positive number'),
+    );
+  });
 
   test('json ignores the option', async () => {
     const app = await NestFactory.create(EchoModule, new BunAdapter(), {
