@@ -84,7 +84,7 @@ export class BunWsServer {
 export class BunWsAdapter extends AbstractWsAdapter<any, any> {
   private readonly logger = new Logger(BunWsAdapter.name);
   private readonly http: unknown;
-  private readonly messageParser: MessageParser;
+  private messageParser: MessageParser;
   private readonly servers = new Map<string, BunWsServer>();
   private hooked = false;
 
@@ -98,6 +98,11 @@ export class BunWsAdapter extends AbstractWsAdapter<any, any> {
     const app = appOrHttpServer as { getHttpServer?: () => unknown } | undefined;
     this.http = typeof app?.getHttpServer === 'function' ? app.getHttpServer() : appOrHttpServer;
     this.messageParser = options.messageParser ?? defaultMessageParser;
+  }
+
+  /** Replaces the parser for the messages that follow, like `WsAdapter.setMessageParser`. */
+  setMessageParser(parser: MessageParser): void {
+    this.messageParser = parser;
   }
 
   create(port: number, options: { path?: string; namespace?: string } = {}): BunWsServer {

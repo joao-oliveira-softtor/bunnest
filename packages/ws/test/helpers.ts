@@ -76,3 +76,31 @@ export async function until(condition: () => boolean): Promise<void> {
     await Bun.sleep(5);
   }
 }
+
+/** Like `bootstrapWs`, but the adapter is built from `app.getHttpServer()` and not yet listening. */
+export async function createWsApp(
+  module: Type<unknown>,
+  makeAdapter: (httpServer: object) => BunWsAdapter = (http) => new BunWsAdapter(http),
+): Promise<NestBunApplication> {
+  const app = await NestFactory.create<NestBunApplication>(module, new BunAdapter(), {
+    logger: false,
+  });
+  app.useWebSocketAdapter(makeAdapter(app.getHttpServer()));
+  return app;
+}
+
+/** `createWsApp` plus `listen(0)`. */
+export async function startWsApp(
+  module: Type<unknown>,
+  makeAdapter?: (httpServer: object) => BunWsAdapter,
+): Promise<WsTestApp> {
+  const app = await createWsApp(module, makeAdapter);
+  await app.listen(0);
+  const url = await app.getUrl();
+  return {
+    app,
+    url,
+    wsUrl: (path = '/') => url.replace(/^http/, 'ws') + path,
+    close: () => app.close(),
+  };
+}
