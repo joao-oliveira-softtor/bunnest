@@ -1,3 +1,4 @@
+import { Controller, Get, Module, Next, Param } from '@nestjs/common';
 import qs from 'qs';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { BunAdapter } from '../src/index.js';
@@ -99,6 +100,31 @@ describe('Node adapter specifics', () => {
 
       expect((await get(`/api/items/${long(100)}`)).status).toBe(200);
       const res = await get(`/api/items/${long(101)}`);
+      expect(res.status).toBe(414);
+      expect(res.body).toEqual({ statusCode: 414, message: 'Route parameter too long' });
+    });
+
+    // Express has no such limit; this is bunnest's own: the flag stays on the request, so a later
+    // route that only calls next() leaves the client with 414 instead of 404. Pinned on purpose.
+    it('should answer 414 when a later route skipped a long parameter by calling next()', async () => {
+      @Controller('chain')
+      class ChainController {
+        @Get(':id')
+        first(@Param('id') id: string) {
+          return { length: id.length };
+        }
+
+        @Get('*')
+        second(@Next() next: () => void) {
+          next();
+        }
+      }
+      @Module({ controllers: [ChainController] })
+      class ChainModule {}
+      t = await bootstrap(ChainModule, { adapter: { maxParamLength: 100 } });
+
+      expect((await get(`/chain/${long(100)}`)).status).toBe(200);
+      const res = await get(`/chain/${long(101)}`);
       expect(res.status).toBe(414);
       expect(res.body).toEqual({ statusCode: 414, message: 'Route parameter too long' });
     });
