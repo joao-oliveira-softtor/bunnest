@@ -52,6 +52,15 @@ A user error with status `413` or `415` keeps its message even with `expose: fal
 
 `Bun.serve()` rejects a body above `serve.maxRequestBodySize` (128 MiB by default) with `413` before multer sees it, and drops a connection idle longer than `serve.idleTimeout`. Express has neither cap. Raise them for large or slow [uploads](../file-upload/).
 
+## Byte ranges
+
+Bun answers `Range` requests on its own for any whole file sent with `Bun.file()`, so `acceptRanges: false` only removes the `Accept-Ranges` header: a client that asks for a range still gets `206`. A range that cannot be satisfied gets `416` with `Content-Range: bytes */<size>` from `useStaticAssets`; Express's `serve-static` passes it on and, with `fallthrough`, ends in a 404. Several ranges in one request get the whole file with `200`, as in Express.
+
+## `res.sendFile()` errors and callback
+
+- A missing file is a Nest `HttpException` with status 404 and the message `Not Found` (plus `code: 'ENOENT'`, `status` and `statusCode`). Express passes the `fs` error, whose message holds the absolute path.
+- The callback runs once the file is handed to Bun, not when the last byte reaches the client. If reading fails after that, the connection is cut.
+
 ## `req.raw` does not exist
 
 Nest reads `req.raw` as a Node `IncomingMessage` for SSE. The Web `Request` is exposed as `req.native` instead.

@@ -55,7 +55,7 @@ For whole files, skip the stream and hand Bun the file:
 res.sendBunFile(Bun.file('./big.mp4'));
 ```
 
-`Content-Type` and `Content-Length` are set from the file and Bun uses `sendfile` under the hood. `res.sendFile(absolutePath)` is the Express-compatible spelling.
+`Content-Type` and `Content-Length` are set from the file and Bun uses `sendfile` under the hood. `res.sendFile()` and `res.download()` are the Express-compatible spellings, with ranges and conditional requests (see [Static files](../static-files-and-views/#sending-one-file)).
 
 ## Idle connections
 

@@ -11,7 +11,7 @@ description: What is planned for bunnest after the HTTP adapter.
 
 - Make `--adapter bun` the default in `@softtor/create-bunnest` once multipart lands.
 - Backpressure on the streaming path (respect `ReadableStream` `desiredSize`).
-- `@nestjs/serve-static` and `@nestjs/graphql` compatibility passes.
+- `@nestjs/graphql` compatibility pass (`@nestjs/serve-static` is covered; it still needs `express` installed).
 - HTTP/2 when `Bun.serve` exposes it.
 
 ## Not planned

@@ -20,7 +20,8 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | `@Redirect`, `@Header`, `@HttpCode`, `res.cookie()` / `clearCookie()`, `setCookie` | ✅ |
 | Server-Sent Events with disconnect detection | ✅ |
 | `StreamableFile`, manual `res.write()` streaming | ✅ |
-| Static assets with ETag / Last-Modified / 304 | ✅ |
+| Static assets with ETag / Last-Modified / 304, byte ranges (206 / 416), `extensions` | ✅ |
+| `res.sendFile()` / `res.download()` with `root`, ranges, ETag / 304, 404, directory fall-through and callback | ✅ |
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
 | `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)`, `app.enable()` / `app.disable()` | ✅ |
 | `httpsOptions` (Bun TLS options only, see [Differences](../differences-from-express/)), `forceCloseConnections`, `return503OnClosing`, graceful shutdown | ✅ |
@@ -52,7 +53,7 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | `helmet` | ✅ `app.use(helmet())` |
 | `cookie-parser` | ✅ `app.use(cookieParser(secret))`, `req.cookies` / `req.signedCookies` |
 | `cors` | ✅ used internally |
-| `@nestjs/serve-static` | ⚠️ untested; use `useStaticAssets` |
+| `@nestjs/serve-static` | ⚠️ works, SPA fallback included, but the module loads `express` (`express.static`) for this adapter, so `express` must be installed; without it, use `useStaticAssets` |
 | `@nestjs/platform-socket.io`, `@nestjs/platform-ws` | ❌ attach to a Node server (the adapter logs a warning when one does); use `BunWsAdapter` from `@softtor/bunnest-ws` and `BunIoAdapter` from `@softtor/bunnest-socket.io` instead |
 | `supertest` | ❌ use `adapter.fetch()` |
 | `multer` / `@nestjs/platform-express` interceptors | ✅ same interceptors from `@softtor/bunnest-platform` |

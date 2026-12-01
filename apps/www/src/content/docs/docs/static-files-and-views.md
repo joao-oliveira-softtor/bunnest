@@ -9,7 +9,7 @@ description: Serve a directory with Bun.file() and render templates with ejs, hb
 app.useStaticAssets('public', { prefix: '/static', maxAge: '1d' });
 ```
 
-Files are served with `Bun.file()` (zero-copy), with `Content-Type` inferred from the extension, a weak `ETag`, `Last-Modified`, and `304` responses for `If-None-Match` / `If-Modified-Since`.
+Files are served with `Bun.file()` (zero-copy), with `Content-Type` inferred from the extension, a weak `ETag`, `Last-Modified`, `304` responses for `If-None-Match` / `If-Modified-Since`, and byte ranges (`206`, `416`, `If-Range`) so audio and video can seek.
 
 | Option | Default | |
 |---|---|---|
@@ -20,9 +20,29 @@ Files are served with `Bun.file()` (zero-copy), with `Content-Type` inferred fro
 | `dotfiles` | `ignore` | `allow`, `deny` (403) or `ignore` (404) |
 | `redirect` | `true` | Redirect `/dir` to `/dir/` |
 | `fallthrough` | `true` | Call `next()` for misses so Nest's 404 answers; `false` sends 404 directly |
-| `setHeaders` | | `(res, path) => void` for extra headers |
+| `extensions` | | Extensions to try when a path without one is missing, e.g. `['html']` serves `/about` from `about.html` |
+| `acceptRanges` | `true` | Send `Accept-Ranges: bytes` (see [Differences from Express](../differences-from-express/#byte-ranges)) |
+| `setHeaders` | | `(res, path, stat) => void`; runs first, so its headers win over the defaults |
 
 Path traversal (`..`) and null bytes are rejected before touching the filesystem.
+
+As with Express, `useStaticAssets` needs the directory as its first argument; calling it with only an options object throws `TypeError: root path must be a string`.
+
+## Sending one file
+
+```ts
+@Get('report')
+report(@Res() res: BunResponse) {
+  res.download('/srv/reports/latest.pdf', 'report.pdf');
+}
+
+@Get('files/:name')
+file(@Param('name') name: string, @Res() res: BunResponse) {
+  res.sendFile(name, { root: '/srv/files' });
+}
+```
+
+`res.sendFile(path, options?, callback?)` behaves like Express 5: `path` is absolute or relative to `root`, a `..` segment is refused with 403, dotfiles follow `dotfiles` (default `ignore`, 404), and the response gets `Content-Type`, `Accept-Ranges`, `ETag`, `Last-Modified`, `Cache-Control: public, max-age=0`, ranges and `304`. Without a callback a missing file reaches your exception filters as a 404 and a directory answers like an unmatched route; with a callback, the error is yours to answer. Options: `root`, `headers`, `dotfiles`, `maxAge`, `immutable`, `cacheControl`, `etag`, `lastModified`, `acceptRanges`. `res.download(path, filename?, options?, callback?)` adds `Content-Disposition: attachment`.
 
 ## View engines
 
