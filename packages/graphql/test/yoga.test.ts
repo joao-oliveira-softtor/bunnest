@@ -265,6 +265,7 @@ describe('BunYogaDriver', () => {
 
   it('blocks a guarded resolver before it runs', async () => {
     const r = await run('{ secret }');
+    expect(r.status).toBe(200);
     expect(r.body.data).toBeNull();
     expect(r.body.errors[0].path).toEqual(['secret']);
     expect(r.body.errors[0].message).toBe('Unauthorized');
@@ -373,7 +374,11 @@ describe('BunYogaDriver', () => {
       const reader = res.body!.getReader();
       const decoder = new TextDecoder();
       let text = '';
-      while (!text.includes('event: next')) text += decoder.decode((await reader.read()).value);
+      while (!text.includes('event: next')) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error('stream ended before the first event');
+        text += decoder.decode(chunk.value);
+      }
       abort.abort();
 
       let timer!: ReturnType<typeof setTimeout>;

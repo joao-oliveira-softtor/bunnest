@@ -59,7 +59,7 @@ async function handle(yoga: { fetch: Function }, req: any, res: any): Promise<vo
   if (!r.body) res.end();
   else if (type.includes('text/event-stream') || type.includes('multipart/mixed')) {
     // pipeline (unlike pipe) destroys the Readable when `res` closes, which cancels Yoga's stream and
-    // runs the subscription's finally; the no-op callback absorbs the expected disconnect error.
+    // runs the subscription's finally; the no-op callback ignores the error: the client is gone or Yoga already closed the stream with an error event.
     pipeline(Readable.fromWeb(r.body as any), res, () => {});
   } else res.send(Buffer.from(await r.arrayBuffer()));
 }
