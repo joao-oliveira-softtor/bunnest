@@ -44,7 +44,8 @@ export function createBodyParser(
   const limit = parseBytes(options.limit, DEFAULT_LIMIT);
   const matches = typeMatcher(options.type ?? DEFAULT_TYPES[kind]);
   const strict = options.strict ?? true;
-  const defaultCharset = kind === 'json' ? 'utf-8' : (options.defaultCharset ?? 'utf-8');
+  const defaultCharset =
+    kind === 'json' ? 'utf-8' : (options.defaultCharset?.toLowerCase() ?? 'utf-8');
   if (kind === 'urlencoded' && !isFormCharset(defaultCharset)) {
     throw new TypeError('option defaultCharset must be either utf-8 or iso-8859-1');
   }

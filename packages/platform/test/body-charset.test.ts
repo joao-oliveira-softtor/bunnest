@@ -130,7 +130,17 @@ describe('body charsets', () => {
 
   // adapter.ts `mapException` wraps 413/415 in Nest exceptions, which add an `error` key the
   // official body is without (`{statusCode, message}`). The cause is in adapter.ts, not here.
-  it.skip('should answer 413 and 415 with exactly {statusCode, message} (adapter.ts mapException adds "error")', () => {});
+  it.skip('should answer 413 and 415 with exactly {statusCode, message} (adapter.ts mapException adds "error")', async () => {
+    t = await useParser('json', { limit: 10 });
+    expect(await (await post('application/json', '{"a":"xxxxxxxxxx"}')).json()).toEqual({
+      statusCode: 413,
+      message: 'request entity too large',
+    });
+    expect(await (await post('application/json; charset=iso-8859-1', 'a=1')).json()).toEqual({
+      statusCode: 415,
+      message: 'unsupported charset "ISO-8859-1"',
+    });
+  });
 
   describe('limits', () => {
     it.each([Infinity, '1tb', '2PB'])('should accept the limit %s', async (limit) => {
