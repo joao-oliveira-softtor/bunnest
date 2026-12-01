@@ -16,10 +16,10 @@ Run from the repo root. Requires Bun ≥ 1.4. Use `bun`, never `npm`/`yarn`/`pnp
 
 ```bash
 bun install            # also installs the git hooks
-bun run build          # platform + create + docs site
+bun run build          # all five packages + docs site
 bun run lint           # oxlint; warnings fail
 bun run format         # prettier --write (format:check to verify)
-bun run typecheck      # platform, create, examples/basic
+bun run typecheck      # all five packages + examples/basic
 bun run test           # every package's suites plus scripts/ (needs build first)
 bun test packages/platform/test/routing.test.ts   # one file
 bun test -t "name"                                # one test by name
