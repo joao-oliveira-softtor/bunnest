@@ -31,11 +31,11 @@ Not applicable (306 platform cases, 10 more for WebSocket):
 | Needs a real external database | 9 |
 | Limit of Bun | 3 |
 
-The 10 WebSocket cases are not applicable because they need a gateway on its own port or an app with no HTTP server; the WebSocket adapters serve on the HTTP port only. The tenth is a `verifyClient` case that expects a 401, which the adapter now refuses at startup.
+Nine of the 10 WebSocket cases need a gateway on its own port or an app with no HTTP server, and the WebSocket adapters serve on the HTTP port only; the tenth is a `verifyClient` case that expects a 401, which `@softtor/bunnest-ws` now refuses at startup.
 
 The 31 applicable cases without a test: `math-grpc` and `orders-grpc` need the gRPC packages, `sum-rpc-tls` was left out, and `disconnected-client` is ported for TCP only (the Redis, NATS, MQTT and RabbitMQ transports need their client packages).
 
-13 of the covered cases assert a different value from the official one, because Express or Bun behaves differently. The reasons are in [Differences from Express](../differences-from-express/).
+13 of the covered cases assert a different value from the official one, because Express, Bun or the test setup differs (for example a gateway test that raises `serve.shutdownTimeout`); the behavior differences are in [Differences from Express](../differences-from-express/).
 
 ## NestJS features
 

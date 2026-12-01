@@ -122,9 +122,9 @@ supertest needs a Node `http.Server`. Use the in-process `adapter.fetch()` inste
 
 ## 10. What can break
 
-- Nested urlencoded forms (`a[b]=1`) stay flat, because Nest's Express adapter uses `extended: true`. See [Differences from Express](../differences-from-express/#urlencoded-bodies-are-flat-by-default).
+- Nested urlencoded forms (`a[b]=1`) are flat by default here, while Nest's Express adapter nests them: `bun add qs` and `app.useBodyParser('urlencoded', { extended: true })`. See [Differences from Express](../differences-from-express/#urlencoded-bodies-are-flat-by-default).
 - `httpsOptions` without `key` and `cert` (for example `pfx` only) stops startup. See [Differences from Express](../differences-from-express/#httpsoptions-forwards-only-what-buns-tls-accepts).
-- `@nestjs/platform-ws` and `@nestjs/platform-socket.io` become `@softtor/bunnest-ws` and `@softtor/bunnest-socket.io`, and `verifyClient` is refused at startup. See [WebSockets](../websockets/).
+- `@nestjs/platform-ws` and `@nestjs/platform-socket.io` become `@softtor/bunnest-ws` and `@softtor/bunnest-socket.io`, and `@softtor/bunnest-ws` refuses `verifyClient` at startup. See [WebSockets](../websockets/).
 - supertest does not work; use `adapter.fetch()`. See [Differences from Express](../differences-from-express/#no-supertest).
 - `@nestjs/serve-static` still needs `express` installed. See [Compatibility](../compatibility/).
 - Bun caps bodies at `serve.maxRequestBodySize` (128 MiB) and may reset the connection on the 413. See [Differences from Express](../differences-from-express/#bun-caps-every-request-body-uploads-included).

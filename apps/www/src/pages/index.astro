@@ -26,13 +26,13 @@ const jsonLd = JSON.stringify({
   frontmatter={{
     title: 'Run NestJS on Bun, natively',
     description:
-      'bunnest is a NestJS adapter for Bun. Run your Nest app on Bun.serve() with a one-line change: faster than Express and Fastify, no build step, tested against NestJS\'s own integration suite.',
+      'bunnest is a NestJS adapter for Bun. Run your Nest app on Bun.serve() with a one-line change: faster than Express and Fastify in its published benchmarks, no build step, tested against NestJS\'s own integration suite.',
     template: 'splash',
     head: [{ tag: 'script', attrs: { type: 'application/ld+json' }, content: jsonLd }],
     hero: {
       title: 'NestJS on Bun, natively',
       tagline:
-        'A NestJS Bun adapter that runs your app straight on Bun.serve(). Swap one line, keep every controller, pipe, guard and filter, and drop the build step.',
+        'A NestJS Bun adapter that runs your app straight on Bun.serve(). Swap one line, keep your controllers, pipes, guards and filters, and drop the build step.',
       actions: [
         { text: 'Get started', link: `${base}/docs/getting-started/`, icon: 'right-arrow', variant: 'primary' },
         { text: 'View on GitHub', link: 'https://github.com/joao-oliveira-softtor/bunnest', icon: 'github', variant: 'minimal' },
@@ -58,9 +58,9 @@ const jsonLd = JSON.stringify({
         Apollo.
       </li>
     </ul>
-    <p class="lede">Not yet:</p>
+    <p class="lede">Not a fit (yet):</p>
     <ul>
-      <li>Running on Node. <a href={`${base}/docs/roadmap/`}>Not planned</a>.</li>
+      <li>Running on Node. <a href={`${base}/docs/roadmap/`}>Not planned; use <code>@nestjs/platform-node</code></a>.</li>
       <li>
         GraphQL subscriptions over <code>graphql-ws</code>. <a href={`${base}/docs/graphql/#not-supported`}>Not supported</a>.
       </li>
@@ -145,7 +145,7 @@ const jsonLd = JSON.stringify({
         timeout, <code>forceCloseConnections</code>, unix sockets.
       </Card>
     </CardGrid>
-    <p class="more"><a href={`${base}/docs/compatibility/`}>Full compatibility table →</a></p>
+    <p class="more"><a href={`${base}/docs/compatibility/`}>Compatibility table →</a></p>
   </section>
 
 </StarlightPage>
