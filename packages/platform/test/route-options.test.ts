@@ -152,7 +152,7 @@ describe('Adapter options for requests', () => {
     const res = await request(t).get('/client').set(FORWARDED);
 
     expect(res.body).toEqual({
-      ip: expect.stringMatching(/^(127\.0\.0\.1|::1)$/),
+      ip: expect.stringMatching(/^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/),
       protocol: 'http',
       hostname: new URL(t.url).hostname,
     });
