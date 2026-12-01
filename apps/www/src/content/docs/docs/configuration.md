@@ -23,7 +23,7 @@ new BunAdapter({
 |---|---|---|
 | `trustProxy` | `false` | Use `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` for `req.ip`, `req.ips`, `req.protocol` and `req.hostname`. `true` trusts every hop. To trust only some proxies, pass a hop count as Express does (`1`: the nearest proxy, counted from the socket), a comma-separated string or an array of IPs, CIDRs and `loopback`, `linklocal`, `uniquelocal` (`'loopback, 10.0.0.0/8'`), or a function `(addr, hop) => boolean`. Requests run in-process with `adapter.fetch()` have no socket: a list trusts nothing, a hop count counts the missing socket as its first hop, and a function receives `undefined` as the address. |
 | `maxParamLength` | no limit | Longest value (after decoding) a string route parameter may have. A route with a longer one does not match; if no other route serves the request, the answer is `414 Route parameter too long`. `@nestjs/platform-node` limits to 100; Express does not limit. Wildcard parameters are not limited. |
-| `querystringParser` | flat | Function `(str) => object` that parses the query string, without the `?` (an empty string when there is none). Pass `(str) => qs.parse(str)` for nested objects, as the Nest Express adapter does. |
+| `querystringParser` | flat | Function `(str) => object` that parses the query string, without the `?` (an empty string when there is none). Pass `(str) => qs.parse(str)` for nested objects. |
 | `bodyLimit` | `'100kb'` | Size limit for the built-in JSON and urlencoded parsers, matching Express. Bodies over the limit get a `413`. |
 | `serve` | | Options forwarded to `Bun.serve()`, below. |
 
