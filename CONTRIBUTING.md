@@ -96,6 +96,8 @@ By contributing you agree that your work is licensed under the [MIT License](./L
 
 ## Releasing (maintainers)
 
+A version with a hyphen (`1.0.0-rc.1`) is published with the `next` dist-tag and as a GitHub pre-release; when the final release goes out, remove the release-candidate note from the README and from `getting-started`.
+
 `main` is protected, so a release goes through a pull request and the tag sits on the squash commit:
 
 ```bash
