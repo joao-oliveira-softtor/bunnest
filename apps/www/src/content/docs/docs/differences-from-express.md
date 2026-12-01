@@ -121,6 +121,10 @@ Nest reads `req.raw` as a Node `IncomingMessage` for SSE. The Web `Request` is e
 
 It needs a Node `http.Server`. Use [`adapter.fetch()`](../testing/).
 
+## `listen()` errors on macOS
+
+On macOS, Bun rejects `app.listen()` on an address it cannot bind with a plain `Error` ("Failed to start server"), without the `code` (for example `EADDRNOTAVAIL`) that Node and Bun on Linux set. `EADDRINUSE` keeps its code on both.
+
 ## Express middleware compatibility
 
 Works: anything that reads `req.headers`, `req.body`, `req.query`, `req.method`, `req.url` and writes with `res.setHeader`, `res.status`, `res.end`, `res.json`, `res.send`. Does not work: mounting sub-routers, rewriting `req.url` / `req.baseUrl`, or reaching into `IncomingMessage` internals. See the [migration guide](../migrating-from-express/) for replacements.

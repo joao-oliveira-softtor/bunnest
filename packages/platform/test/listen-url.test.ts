@@ -97,7 +97,10 @@ describe('getUrl() and listen()', () => {
 
   it('rejects listen() on an invalid host', async () => {
     const app = await create();
-    await expect(app.listen(0, '1')).rejects.toMatchObject({ code: 'EADDRNOTAVAIL' });
+    const rejected = expect(app.listen(0, '1')).rejects;
+    // Bun on macOS rejects with a plain "Failed to start server" error, without the errno code it gives on Linux
+    if (process.platform === 'darwin') await rejected.toThrow();
+    else await rejected.toMatchObject({ code: 'EADDRNOTAVAIL' });
   });
 
   it('rejects listen() if the port is out of range', async () => {
