@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLATFORM_VERSION, scaffold, type Adapter } from '../src/scaffold.js';
@@ -97,6 +97,36 @@ describe('@softtor/create-bunnest', () => {
     await expect(scaffold({ dir, force: true, name: 'forced' })).resolves.toMatchObject({
       name: 'forced',
     });
+  });
+
+  it('accepts an existing empty directory and creates missing parents', async () => {
+    const empty = join(root, 'app-empty');
+    await mkdir(empty);
+    await expect(scaffold({ dir: empty })).resolves.toMatchObject({ dir: empty });
+    const nested = join(root, 'a', 'b', 'c');
+    await expect(scaffold({ dir: nested })).resolves.toMatchObject({ dir: nested });
+    expect(existsSync(join(nested, 'package.json'))).toBe(true);
+  });
+
+  it('refuses a directory holding a single entry', async () => {
+    const dir = join(root, 'app-one');
+    await mkdir(dir);
+    await writeFile(join(dir, 'x.txt'), 'x');
+    await expect(scaffold({ dir })).rejects.toThrow(/not empty/);
+  });
+
+  it('--force wipes the old contents, including nested folders', async () => {
+    const dir = join(root, 'app-wipe');
+    await mkdir(join(dir, 'old', 'deep'), { recursive: true });
+    await writeFile(join(dir, 'old', 'deep', 'x.txt'), 'x');
+    await scaffold({ dir, force: true });
+    expect(existsSync(join(dir, 'old'))).toBe(false);
+  });
+
+  it('keeps an empty name instead of deriving one from the directory', async () => {
+    const dir = join(root, 'app-noname');
+    const result = await scaffold({ dir, name: '' });
+    expect(result.name).toBe('');
   });
 });
 
