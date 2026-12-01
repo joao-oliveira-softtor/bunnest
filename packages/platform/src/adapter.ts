@@ -273,8 +273,8 @@ export class BunAdapter extends AbstractHttpAdapter<
   getRouteMatchingOptions() {
     const { maxParamLength } = this.adapterOptions;
     return {
-      caseSensitive: false,
-      ignoreTrailingSlash: true,
+      caseSensitive: this.router.caseSensitive,
+      ignoreTrailingSlash: !this.router.strict,
       ...(maxParamLength !== undefined && { maxParamLength }),
     };
   }
@@ -399,6 +399,9 @@ export class BunAdapter extends AbstractHttpAdapter<
         const isExactPath = path.endsWith('$');
         const converted = LegacyRouteConverter.tryConvert(isExactPath ? path.slice(0, -1) : path);
         let method = this.routerMethodFactory.get(this.router as never, requestMethod);
+        // Express adapter 12.6.3: under strict routing a path ending in "/" also registers without it.
+        if (this.router.strict && converted.length > 1 && converted.endsWith('/'))
+          method.call(this.router, converted.slice(0, -1), callback as RequestHandler);
         if (isExactPath && method === (this.router.use as unknown))
           method = this.router.all as never;
         return method.call(this.router, converted, callback as RequestHandler);
@@ -484,6 +487,19 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (value.length === 0) return this.settings.get(key);
     if (key === 'views') return this.setBaseViewsDir(value[0] as string | string[]);
     if (key === 'view engine') return this.setViewEngine(value[0] as ViewEngineOption);
+    if (key === 'strict routing' || key === 'case sensitive routing') {
+      // Layers already added keep the old flags, so a late change would mix both behaviors.
+      if (this.router.hasPathLayers) {
+        this.logger.warn(
+          `app.set('${key}') has no effect after routes are registered; set it before app.listen()`,
+        );
+        return this;
+      }
+      this.settings.set(key, value[0]);
+      if (key === 'strict routing') this.router.strict = !!value[0];
+      else this.router.caseSensitive = !!value[0];
+      return this;
+    }
     this.settings.set(key, value[0]);
     if (key === 'trust proxy') {
       this.trustProxy = compileTrust(value[0]);

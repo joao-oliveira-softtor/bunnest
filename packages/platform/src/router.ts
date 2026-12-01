@@ -52,6 +52,13 @@ type Verb = (typeof VERBS)[number];
 export class Router {
   private readonly layers: Layer[] = [];
   private readonly maxParamLength?: number;
+  /** Express' `strict routing` and `case sensitive routing`, read when a layer is added. */
+  strict = false;
+  caseSensitive = false;
+
+  get hasPathLayers(): boolean {
+    return this.layers.some((l) => l.path !== null);
+  }
 
   constructor(options: { maxParamLength?: number } = {}) {
     const { maxParamLength } = options;
@@ -103,10 +110,16 @@ export class Router {
       matchAll && !end
         ? null
         : // Express' router "loosens" paths: `/users/` is registered as `/users`, then matches both.
-          match<Record<string, string>>(path!.replace(/\/+$/, '') || '/', {
-            end,
-            decode: decodeURIComponent,
-          });
+          // `use` layers always loosen; route layers only when not strict (Express' Layer).
+          match<Record<string, string>>(
+            end && this.strict ? path! : path!.replace(/\/+$/, '') || '/',
+            {
+              end,
+              sensitive: this.caseSensitive,
+              trailing: end ? !this.strict : true,
+              decode: decodeURIComponent,
+            },
+          );
     this.layers.push({ method, path, matcher, handler, isError: handler.length === 4 });
   }
 
