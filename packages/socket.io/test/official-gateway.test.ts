@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/prefer-add-event-listener -- the official spec assigns onmessage/onerror */
 // Ported from the NestJS v12.6.3 integration suite (websockets, gateway e2e spec, MIT).
 // Not applicable: "should handle message (2nd port)", the adapter serves gateways on the HTTP port.
 import { afterEach, describe, expect, it, mock } from 'bun:test';
@@ -208,8 +209,8 @@ describe('WebSocketGateway', () => {
             });
 
             await new Promise((resolve, reject) => {
-              eventSource.addEventListener('message', resolve);
-              eventSource.addEventListener('error', reject);
+              eventSource.onmessage = resolve;
+              eventSource.onerror = reject;
             });
 
             await t.app.close();
@@ -233,8 +234,8 @@ describe('WebSocketGateway', () => {
       });
 
       await new Promise((resolve, reject) => {
-        eventSource.addEventListener('message', resolve);
-        eventSource.addEventListener('error', reject);
+        eventSource.onmessage = resolve;
+        eventSource.onerror = reject;
       });
 
       await t.app.close();

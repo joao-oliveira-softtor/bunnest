@@ -57,12 +57,12 @@
     "@socket.io/bun-engine": "0.1.2"
   },
   "devDependencies": {
+    "@softtor/bunnest-platform": "workspace:*",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-socket.io": "12.6.3",
     "@nestjs/testing": "12.6.3",
     "@nestjs/websockets": "12.6.3",
-    "@softtor/bunnest-platform": "workspace:*",
     "eventsource": "5.1.6",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
