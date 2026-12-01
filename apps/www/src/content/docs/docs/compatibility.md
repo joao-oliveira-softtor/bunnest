@@ -3,7 +3,7 @@ title: Compatibility
 description: NestJS Bun compatibility table. Which Nest features and ecosystem packages (swagger, testing, SSE, static files) work on the bunnest adapter.
 ---
 
-Every ✅ row has an integration test in `packages/platform/test` (WebSocket and Socket.IO rows: in `packages/ws/test` and `packages/socket.io/test`) that boots a real Nest app on the adapter.
+Every ✅ row has an integration test in `packages/platform/test` (WebSocket, Socket.IO and GraphQL rows: in `packages/ws/test`, `packages/socket.io/test` and `packages/graphql/test`) that boots a real Nest app on the adapter.
 
 ## NestJS features
 
