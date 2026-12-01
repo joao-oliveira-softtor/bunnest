@@ -517,15 +517,19 @@ export class BunAdapter extends AbstractHttpAdapter<
         this.queryParser = compileQueryParser(value[0]);
         return this;
       default:
-        this.settings.set(key, value[0]);
-        // The adapter never sends X-Powered-By, so that setting needs no effect.
-        if (key !== 'x-powered-by') {
-          this.logger.warn(
-            `app.set('${key}') has no effect on BunAdapter; use the BunAdapter options.`,
-          );
-        }
-        return this;
+        return this.setIgnoredOption(key, value[0]);
     }
+  }
+
+  private setIgnoredOption(key: string, value: unknown): this {
+    this.settings.set(key, value);
+    // The adapter never sends X-Powered-By, so that setting needs no effect.
+    if (key !== 'x-powered-by') {
+      this.logger.warn(
+        `app.set('${key}') has no effect on BunAdapter; use the BunAdapter options.`,
+      );
+    }
+    return this;
   }
 
   private setRoutingOption(key: string, value: unknown): this {
