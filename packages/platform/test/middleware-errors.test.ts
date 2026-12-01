@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
   Catch,
@@ -47,6 +50,17 @@ class CsrfErrorFilter implements ExceptionFilter {
 class CsrfMiddleware implements NestMiddleware {
   use(_req: unknown, _res: unknown, next: (error?: unknown) => void) {
     next(new CsrfError());
+  }
+}
+
+// Answers every exception with an error page sent through res.sendFile(), and counts its calls.
+@Catch()
+class ErrorPageFilter implements ExceptionFilter {
+  calls = 0;
+  constructor(private readonly page: string) {}
+  catch(_exception: unknown, host: ArgumentsHost) {
+    this.calls++;
+    host.switchToHttp().getResponse().status(404).sendFile(this.page);
   }
 }
 
@@ -162,6 +176,20 @@ describe('Errors from middleware', () => {
     expect(body.isCsrfError).toBe(true);
   });
 
-  // Needs res.sendFile (L06, wave 2): a filter whose res.sendFile() fails must not loop forever.
-  it.todo('does not run a filter again and again when its res.sendFile() fails', () => {});
+  it('does not run a filter again and again when its res.sendFile() fails', async () => {
+    // Outside the repo: a path under a dot directory (.worktrees) is ignored like a dotfile, as in Express.
+    const dir = mkdtempSync(join(tmpdir(), 'bunnest-'));
+    const page = join(dir, 'error.html');
+    writeFileSync(page, '<h1>not found</h1>'.repeat(1000));
+    const filter = new ErrorPageFilter(page);
+    t = await bootstrap(ErrorsModule, { configure: (app) => app.useGlobalFilters(filter) });
+    // A range that the error page cannot satisfy either
+    const res = await t.fetch('/missing', {
+      headers: { Range: 'bytes=99999-' },
+      signal: AbortSignal.timeout(2000),
+    });
+    rmSync(dir, { recursive: true, force: true });
+    expect(res.status).toBe(416);
+    expect(filter.calls).toBe(2);
+  });
 });
