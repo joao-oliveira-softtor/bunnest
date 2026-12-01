@@ -19,14 +19,14 @@ class HelloResolver {
 class BunYogaDriver extends YogaDriver {
   override async start(options: YogaDriverConfig) {
     const { conditionalSchema, ...rest } = options as any;
-    const yoga = this.createYogaServer(conditionalSchema, { ...rest, maskedErrors: false });
+    const yoga = this.createYogaServer(conditionalSchema, { maskedErrors: false, ...rest });
     this.httpAdapterHost.httpAdapter.all(yoga.graphqlEndpoint, (req: any, res: any, next: any) =>
       (async () => {
-        const get = req.method === 'GET' || req.method === 'HEAD';
+        const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
         const request = new Request(req.native.url, {
           method: req.method,
           headers: req.native.headers,
-          body: get ? undefined : JSON.stringify(req.body),
+          body: hasBody ? JSON.stringify(req.body) : undefined,
         });
         const r = await yoga.fetch(request, { req, res });
         r.headers.forEach((value, name) => res.setHeader(name, value));

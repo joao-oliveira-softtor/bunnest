@@ -85,7 +85,8 @@ import { YogaDriver, type YogaDriverConfig } from '@graphql-yoga/nestjs';
 export class BunYogaDriver extends YogaDriver {
   override async start(options: YogaDriverConfig) {
     const { conditionalSchema, ...rest } = options as any;
-    const yoga = this.createYogaServer(conditionalSchema, rest);
+    // maskedErrors: false is the stock driver's default, set in the start() this replaces
+    const yoga = this.createYogaServer(conditionalSchema, { maskedErrors: false, ...rest });
     this.httpAdapterHost.httpAdapter.all(yoga.graphqlEndpoint, (req: any, res: any, next: any) =>
       (async () => {
         // the JSON body parser already read the request body: rebuild the Request from req.body
