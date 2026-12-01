@@ -29,6 +29,7 @@ bun run build       # first: the example type-checks against the adapter's emitt
 packages/platform   the adapter (src/) and its integration tests (test/)
 packages/ws         @softtor/bunnest-ws: WebSocket gateways on the HTTP port
 packages/socket.io  @softtor/bunnest-socket.io: Socket.IO gateways on the HTTP port
+packages/graphql    @softtor/bunnest-graphql: GraphQL drivers (Apollo, Yoga) mounted on the adapter
 packages/create     the generator; templates/base is the starter it copies
 examples/basic      minimal app: REST + Zod validation + SSE
 bench/              same app on express / fastify / node / bun adapters
@@ -74,7 +75,7 @@ type(scope): summary
 ```
 
 - **type**: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`, `style`
-- **scope** (optional): `platform`, `create`, `ws`, `socket.io`, `www`, `bench`
+- **scope** (optional): `platform`, `create`, `ws`, `socket.io`, `graphql`, `www`, `bench`
 
 ```
 fix(platform): honor bodyLimit on urlencoded bodies
@@ -108,7 +109,7 @@ git checkout main && git pull
 git tag vX.Y.Z && git push origin vX.Y.Z     # publishes to npm
 ```
 
-The script bumps every public package (`@softtor/bunnest-platform`, `@softtor/bunnest-ws`, `@softtor/bunnest-socket.io` and `@softtor/create-bunnest`) to the same version, points the generator's `PLATFORM_VERSION` at it, runs the build and tests, commits and tags. The pushed tag triggers `release.yml`, which refuses a tag that does not match `packages/platform/package.json` or is not on `main`, then publishes what is not on npm yet (in the order `platform`, `ws`, `socket.io`, `create`) and creates the GitHub release.
+The script bumps every public package (`@softtor/bunnest-platform`, `@softtor/bunnest-ws`, `@softtor/bunnest-socket.io`, `@softtor/bunnest-graphql` and `@softtor/create-bunnest`) to the same version, points the generator's `PLATFORM_VERSION` at it, runs the build and tests, commits and tags. The pushed tag triggers `release.yml`, which refuses a tag that does not match `packages/platform/package.json` or is not on `main`, then publishes what is not on npm yet (in the order `platform`, `ws`, `socket.io`, `graphql`, `create`) and creates the GitHub release.
 
 `release.yml` has two jobs: `pack` installs, builds, tests and packs (`scripts/publish.ts pack`) with no credentials, and `publish` uploads those tarballs (`scripts/publish.ts publish`) without installing or running any dependency code, so it is the only job that can authenticate to npm.
 
@@ -120,3 +121,5 @@ npm trust list <package>                     # must show the repo, release.yml, 
 ```
 
 Until every package has it, `NPM_TOKEN` (an `@softtor` scope token in the `npm` environment, which only admits `v*` tags) is the fallback. A new package must exist on npm before it can be trusted: publish its first version by hand, with 2FA, or through the fallback token while it exists, and add its folder to `PUBLISH_ORDER` in `scripts/release-target.ts`.
+
+The first publish of a brand-new package (`@softtor/bunnest-graphql`) needs its trusted publishing set up first, or the `NPM_TOKEN` fallback while it is not.
