@@ -10,6 +10,8 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | Feature | Status |
 |---|---|
 | Routing, params, wildcards, `@All`, HEAD → GET fallback | ✅ |
+| Route conflict detection (`routeConflictPolicy`: `duplicate` / `shadow` as `warn` or `error`) and the `specificity` route resolution strategy | ✅ |
+| HTTP `QUERY` method (`@QueryMethod()`) with params, query, body, guards, interceptors, pipes and filters | ✅ |
 | `@Body` / `@Query` / `@Param` / `@Headers` / `@Ip` / `@Req` / `@Res` / `@Next` | ✅ |
 | JSON + urlencoded parsing, `rawBody`, `bodyParser: false`, `useBodyParser('text' \| 'raw')`, 413 limits | ✅ |
 | Body charsets like body-parser 2: `utf-*` JSON, iso-8859-1 and utf-16 text, 415 for the rest, urlencoded `defaultCharset`, `charsetSentinel`, `interpretNumericEntities`, limits up to `tb`/`pb` | ✅ |
@@ -19,15 +21,17 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | Global prefix with `exclude`; URI / header / media-type / custom versioning | ✅ |
 | CORS (`app.enableCors`), with headers on middleware errors and ended responses, preflight before middleware, dynamic options delegate | ✅ |
 | `@Redirect`, `@Header`, `@HttpCode`, `res.cookie()` / `clearCookie()`, `setCookie` | ✅ |
+| `@Cookies()` / `@SignedCookies()` with `cookies: { secret }` (rotated secrets), `setCookie()` / `clearCookie()` | ✅ |
 | Server-Sent Events with disconnect detection | ✅ |
 | `StreamableFile`, manual `res.write()` streaming | ✅ |
 | Static assets with ETag / Last-Modified / 304, byte ranges (206 / 416), `extensions` | ✅ |
 | `res.sendFile()` / `res.download()` with `root`, ranges, ETag / 304, 404, directory fall-through and callback | ✅ |
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
 | `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)`, `app.enable()` / `app.disable()` | ✅ |
-| `httpsOptions` (Bun TLS options only, see [Differences](../differences-from-express/)), `forceCloseConnections`, `return503OnClosing`, graceful shutdown | ✅ |
+| `httpsOptions` (Bun TLS options only, see [Differences](../differences-from-express/)), `forceCloseConnections`, `return503OnClosing`, graceful shutdown (503 also for a request queued on a keep-alive connection) | ✅ |
 | Unix socket listen | ✅ |
 | App type inferred: `NestFactory.create(AppModule, new BunAdapter())` returns `NestBunApplication` | ✅ |
+| `app.getUrl()` (loopback without a host, `0.0.0.0` → `127.0.0.1`, `https://`) and `listen()` rejecting `EADDRINUSE` / `EADDRNOTAVAIL` | ✅ |
 | Security hooks (`useSecurityHeaders`, `enableCsrfProtection`) | ✅ via `AbstractHttpAdapter` |
 | `trustProxy` (`req.ip`, `req.ips`, `req.protocol`, `req.host` via `X-Forwarded-*`) | ✅ |
 | `trustProxy` as a hop count, list, CIDR or `(addr, hop) => boolean` (`1`, `'loopback'`, `['10.0.0.0/8']`), as Express' `trust proxy` | ✅ |

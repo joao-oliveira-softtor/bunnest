@@ -59,7 +59,7 @@ These `NestFactory.create()` options are honored:
 - `rawBody: true` exposes the unparsed body as `req.rawBody` (a `Buffer`).
 - `bodyParser: false` skips the default parsers.
 - `forceCloseConnections: true` drops in-flight requests on `app.close()` instead of draining.
-- `return503OnClosing: true` answers `503` with `Connection: close` while shutting down.
+- `return503OnClosing: true` answers `503` with `Connection: close` while shutting down, also to a request queued behind an in-flight one on the same keep-alive connection (in-flight responses keep their connection; a graceful close that had requests in flight waits 50 ms more for such a request).
 - `cors` and `app.enableCors()` use the `cors` package with the same options as Express.
 
 ## Listening
@@ -71,4 +71,4 @@ await app.listen(0);                    // random free port; read it with app.ge
 await app.listen('/tmp/api.sock');      // unix socket
 ```
 
-`app.getHttpServer()` returns a `BunHttpServer`: an `EventEmitter` with `listen`, `close`, `address()` and a `bun` property holding the live `Bun.serve()` instance.
+`app.getHttpServer()` returns a `BunHttpServer`: an `EventEmitter` with `listen`, `close`, `address()` and a `bun` property holding the live `Bun.serve()` instance. Without a host, `address()` reports `0.0.0.0` (Bun listens on every interface), so `app.getUrl()` gives `http://127.0.0.1:<port>`.
