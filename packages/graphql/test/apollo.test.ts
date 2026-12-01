@@ -1,11 +1,42 @@
 import 'reflect-metadata';
 import { describe, expect, it } from 'bun:test';
-import { Module } from '@nestjs/common';
+import {
+  type CallHandler,
+  type CanActivate,
+  Controller,
+  Get,
+  Injectable,
+  Module,
+  type NestInterceptor,
+  type ExecutionContext,
+  UnauthorizedException,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { GraphQLModule, Query, Resolver } from '@nestjs/graphql';
+import {
+  Args,
+  Context,
+  Field,
+  GraphQLModule,
+  Int,
+  Mutation,
+  ObjectType,
+  Query,
+  Resolver,
+  Subscription,
+} from '@nestjs/graphql';
 import type { ApolloDriverConfig } from '@nestjs/apollo';
 import { BunAdapter } from '@softtor/bunnest-platform';
+import { map } from 'rxjs';
 import { BunApolloDriver } from '../src/apollo.js';
+
+@ObjectType()
+class Cat {
+  @Field(() => Int) id!: number;
+  @Field() color!: string;
+  @Field(() => Int) weight!: number;
+}
 
 @Resolver()
 class HelloResolver {
@@ -15,29 +46,109 @@ class HelloResolver {
   }
 }
 
-@Module({
-  imports: [
-    GraphQLModule.forRoot<ApolloDriverConfig>({
-      driver: BunApolloDriver,
-      autoSchemaFile: true,
-      path: '/graphql',
-    }),
-  ],
-  providers: [HelloResolver],
-})
-class ApolloModule {}
+// Port of the official cats fixture (nestjs/graphql apollo tests) in code-first form.
+@Injectable()
+class DenyGuard implements CanActivate {
+  canActivate(): boolean {
+    throw new UnauthorizedException();
+  }
+}
+
+@Injectable()
+class ShoutInterceptor implements NestInterceptor {
+  intercept(_context: ExecutionContext, next: CallHandler) {
+    return next.handle().pipe(map((value) => String(value).toUpperCase()));
+  }
+}
+
+@Resolver()
+class CatsResolver {
+  @Query(() => [Cat])
+  getCats() {
+    return [{ id: 1, color: 'black', weight: 5 }];
+  }
+
+  @Mutation(() => Cat)
+  createCat(@Args('color') color: string) {
+    return { id: 2, color, weight: 5 };
+  }
+
+  @Query(() => String)
+  fails(): string {
+    throw new Error('boom');
+  }
+
+  @Query(() => String)
+  header(@Context('req') req: { headers: Record<string, string> }) {
+    return req.headers['x-test'] ?? 'none';
+  }
+
+  @Query(() => String)
+  @UseGuards(DenyGuard)
+  secret() {
+    return 'secret';
+  }
+
+  @Query(() => String)
+  @UseInterceptors(ShoutInterceptor)
+  quiet() {
+    return 'quiet';
+  }
+
+  @Subscription(() => String)
+  async *greetings() {
+    yield { greetings: 'Hi' };
+  }
+}
+
+@Controller('rest')
+class RestController {
+  @Get()
+  ping() {
+    return { ok: true };
+  }
+}
+
+function appModule(options: Partial<ApolloDriverConfig> = {}) {
+  @Module({
+    imports: [
+      GraphQLModule.forRoot<ApolloDriverConfig>({
+        driver: BunApolloDriver,
+        autoSchemaFile: true,
+        path: '/graphql',
+        ...options,
+      }),
+    ],
+    controllers: [RestController],
+    providers: [HelloResolver, CatsResolver],
+  })
+  class AppModule {}
+  return AppModule;
+}
+
+async function boot(options?: Partial<ApolloDriverConfig>, globalPrefix?: string) {
+  const app = await NestFactory.create(appModule(options), new BunAdapter(), { logger: false });
+  if (globalPrefix) app.setGlobalPrefix(globalPrefix);
+  await app.init();
+  return app;
+}
+
+function send(app: { getHttpAdapter: () => unknown }, path: string, init?: RequestInit) {
+  return (app.getHttpAdapter() as BunAdapter).fetch(new Request(`http://localhost${path}`, init));
+}
+
+function post(query: string, headers: Record<string, string> = {}): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ query }),
+  };
+}
 
 async function run(query: string) {
-  const app = await NestFactory.create(ApolloModule, new BunAdapter(), { logger: false });
-  await app.init();
+  const app = await boot();
   try {
-    const res = await (app.getHttpAdapter() as BunAdapter).fetch(
-      new Request('http://localhost/graphql', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ query }),
-      }),
-    );
+    const res = await send(app, '/graphql', post(query));
     return { status: res.status, body: (await res.json()) as any };
   } finally {
     await app.close();
@@ -51,8 +162,162 @@ describe('BunApolloDriver', () => {
     expect(r.body).toEqual({ data: { hello: 'world' } });
   });
 
-  it('reports an unknown field', async () => {
+  it('reports an unknown field with a validation error', async () => {
     const r = await run('{ nope }');
+    expect(r.status).toBe(400);
     expect(r.body.errors[0].message).toContain('nope');
+    expect(r.body.errors[0].extensions.code).toBe('GRAPHQL_VALIDATION_FAILED');
+  });
+
+  it('answers a POST query (graphql-node.spec getCats)', async () => {
+    const r = await run('{ getCats { id color weight } }');
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ data: { getCats: [{ id: 1, color: 'black', weight: 5 }] } });
+  });
+
+  it('runs a mutation with variables', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          query: 'mutation ($color: String!) { createCat(color: $color) { id color } }',
+          variables: { color: 'white' },
+        }),
+      });
+      expect(await res.json()).toEqual({ data: { createCat: { id: 2, color: 'white' } } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('answers a GET with ?query= and the CSRF preflight header', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, `/graphql?query=${encodeURIComponent('{ hello }')}`, {
+        headers: { 'apollo-require-preflight': 'true' },
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: { hello: 'world' } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('answers a urlencoded POST with query only (preflight header present)', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          'apollo-require-preflight': 'true',
+        },
+        body: new URLSearchParams({ query: '{ hello }' }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: { hello: 'world' } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('refuses a urlencoded POST without the preflight header (CSRF protection)', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ query: '{ hello }' }),
+      });
+      expect(res.status).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('keeps the error message and path of a resolver error', async () => {
+    const r = await run('{ fails }');
+    expect(r.body.errors[0].message).toBe('boom');
+    expect(r.body.errors[0].path).toEqual(['fails']);
+  });
+
+  it('reads a request header through @Context(req)', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql', post('{ header }', { 'x-test': 'from-client' }));
+      expect(await res.json()).toEqual({ data: { header: 'from-client' } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('blocks a guarded resolver as UNAUTHENTICATED (guards-filters.spec)', async () => {
+    const r = await run('{ secret }');
+    expect(r.status).toBe(200);
+    expect(r.body.data).toBeNull();
+    expect(r.body.errors[0].path).toEqual(['secret']);
+    expect(r.body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
+    expect(r.body.errors[0].extensions.originalError).toMatchObject({
+      statusCode: 401,
+      message: 'Unauthorized',
+    });
+  });
+
+  it('lets an interceptor change the resolver result', async () => {
+    const r = await run('{ quiet }');
+    expect(r.body).toEqual({ data: { quiet: 'QUIET' } });
+  });
+
+  it('serves a REST controller next to the GraphQL endpoint', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/rest');
+      expect(await res.json()).toEqual({ ok: true });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('serves a custom endpoint path', async () => {
+    const app = await boot({ path: '/custom' });
+    try {
+      const res = await send(app, '/custom', post('{ hello }'));
+      expect(await res.json()).toEqual({ data: { hello: 'world' } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('mounts the endpoint under the global prefix', async () => {
+    const app = await boot({ useGlobalPrefix: true }, '/api/v1');
+    try {
+      const res = await send(app, '/api/v1/graphql', post('{ hello }'));
+      expect(await res.json()).toEqual({ data: { hello: 'world' } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('refuses a subscription sent by POST with 400 BAD_REQUEST', async () => {
+    const r = await run('subscription { greetings }');
+    expect(r.status).toBe(400);
+    expect(r.body.data).toBeUndefined();
+    expect(r.body.errors[0].message).toContain(
+      'Subscription operations are not supported over HTTP',
+    );
+    expect(r.body.errors[0].extensions.code).toBe('BAD_REQUEST');
+  });
+
+  it('serves GraphiQL to a browser GET', async () => {
+    const app = await boot();
+    try {
+      const res = await send(app, '/graphql', { headers: { accept: 'text/html' } });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('<title>GraphiQL</title>');
+    } finally {
+      await app.close();
+    }
   });
 });
