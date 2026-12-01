@@ -48,7 +48,7 @@ Exactly like Express, and unlike Fastify. A `@Get(':id')` declared above `@Get('
 
 ## Byte ranges
 
-Bun answers `Range` requests on its own for any whole file sent with `Bun.file()`, so with `acceptRanges: false` the file goes out as a stream Bun does not recognize as a file: a request with `Range` gets the whole file with `200`, as in Express, but without `Content-Length` (it is sent `chunked`), because Bun would otherwise answer the range itself. A range that cannot be satisfied gets `416` with `Content-Range: bytes */<size>` from `useStaticAssets`; Express's `serve-static` passes it on and, with `fallthrough`, ends in a 404. Several ranges in one request get the whole file with `200`, as in Express.
+Bun answers `Range` requests on its own for any whole file sent with `Bun.file()`, so with `acceptRanges: false` the whole file goes out as a stream Bun does not slice: a request with `Range` gets the whole file with `200`, as in Express. A large file is sent `chunked`, without `Content-Length`, because Bun would otherwise answer the range itself; a small one that is read at once may still carry it (see "Streaming responses"). A range that cannot be satisfied gets `416` with `Content-Range: bytes */<size>` from `useStaticAssets`; Express's `serve-static` passes it on and, with `fallthrough`, ends in a 404. Several ranges in one request get the whole file with `200`, as in Express.
 
 ## `res.sendFile()` errors and callback
 
