@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Module,
+  Res,
   UseFilters,
   type ArgumentsHost,
 } from '@nestjs/common';
@@ -33,6 +34,11 @@ class C {
   @UseFilters(RawReplyFilter)
   boom(): never {
     throw new Error('boom');
+  }
+  @Get('bad-header')
+  badHeader(@Res({ passthrough: true }) res: { setHeader(n: string, v: string): void }) {
+    res.setHeader('x', '€');
+    return 'ok';
   }
   @Get('web-error')
   webError() {
@@ -66,6 +72,11 @@ describe('reply() parity with Express', () => {
 
   it('answers 500 when the handler returns an invalid status (Response.error())', async () => {
     const res = await t.fetch('/web-error');
+    expect(res.status).toBe(500);
+  });
+
+  it('answers 500 when a header value has a character Node rejects', async () => {
+    const res = await t.fetch('/bad-header');
     expect(res.status).toBe(500);
   });
 });

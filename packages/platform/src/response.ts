@@ -112,6 +112,7 @@ export class BunResponse extends Writable {
 
   setHeader(name: string, value: HeaderValue | number): this {
     this.assertHeadersNotSent();
+    assertHeaderValue(name, value);
     const key = name.toLowerCase();
     this.headerMap.set(key, {
       name,
@@ -145,6 +146,7 @@ export class BunResponse extends Writable {
 
   appendHeader(name: string, value: HeaderValue): this {
     this.assertHeadersNotSent();
+    assertHeaderValue(name, value);
     const key = name.toLowerCase();
     const existing = this.headerMap.get(key);
     const incoming = Array.isArray(value) ? value : [value];
@@ -570,6 +572,17 @@ export class BunResponse extends Writable {
 
   /** @internal set by the adapter */
   viewRenderer?: (view: string, options: object) => Promise<string>;
+}
+
+/** Node's `res.setHeader` throws for a value with a character outside `\t\x20-\x7e\x80-\xff`. */
+function assertHeaderValue(name: string, value: HeaderValue | number): void {
+  for (const v of Array.isArray(value) ? value : [value]) {
+    if (/[^\t\x20-\x7e\x80-\xff]/.test(String(v))) {
+      throw Object.assign(new TypeError(`Invalid character in header content ["${name}"]`), {
+        code: 'ERR_INVALID_CHAR',
+      });
+    }
+  }
 }
 
 function encodeUrl(url: string): string {
