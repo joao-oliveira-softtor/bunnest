@@ -5,7 +5,7 @@
 1.0 is in release candidate: until 1.0.0 is out, install with the `next` tag as shown (without it you get 0.5.0).
 
 ```bash
-bunx @softtor/create-bunnest@next my-api                # native Bun.serve() via @softtor/bunnest-platform
+bunx @softtor/create-bunnest@next my-api                     # native Bun.serve() via @softtor/bunnest-platform
 bunx @softtor/create-bunnest@next my-api --adapter express   # Express platform, same shape as nest new
 ```
 
