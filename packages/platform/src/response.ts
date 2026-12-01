@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join, normalize, resolve as resolvePath, sep } from 'node:path';
-import { Writable } from 'node:stream';
+import { pipeline, Readable, Writable } from 'node:stream';
 import { HttpException } from '@nestjs/common';
 import type { BunFile } from 'bun';
 import type { BunRequest } from './request.js';
@@ -456,6 +456,12 @@ export class BunResponse extends Writable {
   sendBunFile(file: BunFile, noRanges = false): this {
     if (!this.hasHeader('Content-Type') && file.type) this.setHeader('Content-Type', file.type);
     if (!this.hasHeader('Content-Length')) this.setHeader('Content-Length', String(file.size));
+    // a middleware that wrapped end/write (express-session, compression) must see the bytes
+    if (Object.hasOwn(this, 'end') || Object.hasOwn(this, 'write')) {
+      if (this.req.method === 'HEAD') this.end();
+      else pipeline(Readable.fromWeb(file.stream() as never), this, () => {});
+      return this;
+    }
     this.fileBody = file;
     this.noRanges = noRanges;
     this.end();

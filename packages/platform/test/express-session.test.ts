@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { Controller, Get, Module, Post, Req } from '@nestjs/common';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Controller, Get, Module, Post, Req, Res } from '@nestjs/common';
 import session from 'express-session';
 import { bootstrap, type TestApp } from './helpers.js';
 
@@ -68,4 +71,38 @@ describe('express-session', () => {
     const res = await t.json('/me', { headers: { cookie } });
     expect(res.body).toEqual({});
   });
+});
+
+describe('express-session with files', () => {
+  const content = 'file body '.repeat(50);
+  let t: TestApp;
+  beforeAll(async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'bunnest-session-files-'));
+    await writeFile(join(dir, 'a.txt'), content);
+    @Controller()
+    class FileController {
+      @Get('send')
+      send(@Res() res: { sendFile(p: string): void }) {
+        res.sendFile(join(dir, 'a.txt'));
+      }
+    }
+    @Module({ controllers: [FileController] })
+    class FileModule {}
+    t = await bootstrap(FileModule, {
+      configure: (app) => {
+        app.use(session({ secret: 's', resave: false, saveUninitialized: true }));
+        app.useStaticAssets(dir, { prefix: '/public' });
+      },
+    });
+  });
+  afterAll(() => t.close());
+
+  for (const path of ['/send', '/public/a.txt']) {
+    it(`${path} sends the file body and sets the session cookie`, async () => {
+      const res = await t.fetch(path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('set-cookie')).toStartWith('connect.sid=');
+      expect(await res.text()).toBe(content);
+    });
+  }
 });

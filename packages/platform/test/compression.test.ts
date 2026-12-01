@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Controller, Get, Module, Res } from '@nestjs/common';
 import compression from 'compression';
 import { bootstrap, type TestApp } from './helpers.js';
@@ -70,5 +73,32 @@ describe('compression', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-encoding')).toBe('gzip');
     expect(new TextDecoder().decode(await gzipped(res))).toBe('a'.repeat(1024) + 'b'.repeat(1024));
+  });
+});
+
+describe('compression with sendFile', () => {
+  const content = 'f'.repeat(4096);
+  let t: TestApp;
+  beforeAll(async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'bunnest-compression-file-'));
+    await writeFile(join(dir, 'big.txt'), content);
+    @Controller()
+    class FileController {
+      @Get('file')
+      file(@Res() res: { sendFile(p: string): void }) {
+        res.sendFile(join(dir, 'big.txt'));
+      }
+    }
+    @Module({ controllers: [FileController] })
+    class FileModule {}
+    t = await bootstrap(FileModule, { configure: (app) => app.use(compression()) });
+  });
+  afterAll(() => t.close());
+
+  it('gzips a sent file over the threshold', async () => {
+    const res = await t.fetch('/file', raw({ headers: gzipHeaders }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-encoding')).toBe('gzip');
+    expect(new TextDecoder().decode(await gzipped(res))).toBe(content);
   });
 });
