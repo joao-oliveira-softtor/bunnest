@@ -80,7 +80,7 @@ export function sendStat(
       return true;
     }
   }
-  res.sendBunFile(file);
+  res.sendBunFile(file, options.acceptRanges === false && !!req.headers.range);
   return true;
 }
 

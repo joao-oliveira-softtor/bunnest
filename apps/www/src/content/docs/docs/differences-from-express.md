@@ -54,7 +54,7 @@ A user error with status `413` or `415` keeps its message even with `expose: fal
 
 ## Byte ranges
 
-Bun answers `Range` requests on its own for any whole file sent with `Bun.file()`, so `acceptRanges: false` only removes the `Accept-Ranges` header: a client that asks for a range still gets `206`. A range that cannot be satisfied gets `416` with `Content-Range: bytes */<size>` from `useStaticAssets`; Express's `serve-static` passes it on and, with `fallthrough`, ends in a 404. Several ranges in one request get the whole file with `200`, as in Express.
+Bun answers `Range` requests on its own for any whole file sent with `Bun.file()`, so with `acceptRanges: false` the file goes out as a stream Bun does not recognize as a file: a request with `Range` gets the whole file with `200`, as in Express, but without `Content-Length` (it is sent `chunked`), because Bun would otherwise answer the range itself. A range that cannot be satisfied gets `416` with `Content-Range: bytes */<size>` from `useStaticAssets`; Express's `serve-static` passes it on and, with `fallthrough`, ends in a 404. Several ranges in one request get the whole file with `200`, as in Express.
 
 ## `res.sendFile()` errors and callback
 

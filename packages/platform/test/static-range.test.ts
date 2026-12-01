@@ -98,3 +98,39 @@ describe('static assets: options checked when mounting', () => {
     );
   });
 });
+
+describe('static assets: acceptRanges false over a real port', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'bunnest-static-range-'));
+    await writeFile(join(dir, 'video.bin'), bytes);
+    t = await bootstrap(EmptyModule, {
+      configure: (app) => app.useStaticAssets(dir, { prefix: '/noranges', acceptRanges: false }),
+    });
+  });
+  afterAll(() => t.close());
+
+  it('answers a Range request with the whole file and 200', async () => {
+    const r = await t.fetch('/noranges/video.bin', { headers: { range: 'bytes=0-3' } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-range')).toBeNull();
+    expect(r.headers.get('accept-ranges')).toBeNull();
+    expect(new Uint8Array(await r.arrayBuffer())).toEqual(bytes);
+  });
+
+  it('keeps Content-Length without Range', async () => {
+    const r = await t.fetch('/noranges/video.bin');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-length')).toBe('1000');
+  });
+
+  it('HEAD with Range: 200, Content-Length, no body', async () => {
+    const r = await t.fetch('/noranges/video.bin', {
+      method: 'HEAD',
+      headers: { range: 'bytes=0-3' },
+    });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-length')).toBe('1000');
+    expect((await r.arrayBuffer()).byteLength).toBe(0);
+  });
+});

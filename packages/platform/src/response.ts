@@ -77,6 +77,7 @@ export class BunResponse extends Writable {
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   private resolveResponse!: (response: Response) => void;
   private fileBody: BunFile | null = null;
+  private noRanges = false;
   /** Callback of the last write, held until the socket has read what is queued. */
   private pendingWrite: (() => void) | null = null;
 
@@ -271,7 +272,12 @@ export class BunResponse extends Writable {
       const body =
         this.fileBody ?? (this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks));
       this.chunks = [];
-      this.commit(this.isBodyless() ? null : (body as unknown as BodyInit), body);
+      // Bun answers Range itself for any body it knows is a file; a piped stream it does not
+      const wire =
+        this.noRanges && !this.isBodyless()
+          ? this.fileBody!.stream().pipeThrough(new TransformStream())
+          : body;
+      this.commit(this.isBodyless() ? null : (wire as unknown as BodyInit), body);
     }
     callback();
   }
@@ -447,10 +453,11 @@ export class BunResponse extends Writable {
   }
 
   /** Zero-copy send of a `Bun.file()`; sets Content-Type/Length from the file. */
-  sendBunFile(file: BunFile): this {
+  sendBunFile(file: BunFile, noRanges = false): this {
     if (!this.hasHeader('Content-Type') && file.type) this.setHeader('Content-Type', file.type);
     if (!this.hasHeader('Content-Length')) this.setHeader('Content-Length', String(file.size));
     this.fileBody = file;
+    this.noRanges = noRanges;
     this.end();
     return this;
   }

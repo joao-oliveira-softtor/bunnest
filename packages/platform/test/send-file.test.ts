@@ -50,6 +50,10 @@ class FilesController {
   files(@Param('name') name: string, @Res() res: any) {
     res.sendFile(join(DIR, name));
   }
+  @Get('norange/:name')
+  noRange(@Param('name') name: string, @Res() res: any) {
+    res.sendFile(join(DIR, name), { acceptRanges: false });
+  }
   @Get('rooted/:name')
   rooted(@Param('name') name: string, @Res() res: any) {
     res.sendFile(name, { root: DIR });
@@ -214,5 +218,52 @@ describe('res.sendFile / res.download', () => {
     expect(r.headers.get('content-range')).toBe('bytes 6-9/17');
     expect(await r.text()).toBe('from');
     expect((await get('/files/hello.txt', { range: 'bytes=50-' })).status).toBe(416);
+  });
+});
+
+// Real port: only Bun.serve slices a Bun.file body for a Range request.
+describe('res.sendFile acceptRanges over a real port', () => {
+  let t: TestApp;
+  let content: string;
+  beforeAll(async () => {
+    const base = await mkdtemp(join(tmpdir(), 'bunnest-sendfile-range-'));
+    DIR = join(base, 'dir');
+    await mkdir(DIR, { recursive: true });
+    content = 'hello from a file';
+    await writeFile(join(DIR, 'hello.txt'), content);
+    t = await bootstrap(FilesModule);
+  });
+  afterAll(() => t.close());
+
+  it('acceptRanges: false answers a Range request with the whole file and 200', async () => {
+    const r = await t.fetch('/norange/hello.txt', { headers: { range: 'bytes=0-3' } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-range')).toBeNull();
+    expect(r.headers.get('accept-ranges')).toBeNull();
+    expect(await r.text()).toBe(content);
+  });
+
+  it('acceptRanges: false without Range keeps Content-Length', async () => {
+    const r = await t.fetch('/norange/hello.txt');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-length')).toBe(String(content.length));
+    expect(await r.text()).toBe(content);
+  });
+
+  it('acceptRanges: false on HEAD with Range keeps Content-Length and no body', async () => {
+    const r = await t.fetch('/norange/hello.txt', {
+      method: 'HEAD',
+      headers: { range: 'bytes=0-3' },
+    });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-length')).toBe(String(content.length));
+    expect(await r.text()).toBe('');
+  });
+
+  it('default options: Bun does not slice the range the adapter already cut', async () => {
+    const r = await t.fetch('/files/hello.txt', { headers: { range: 'bytes=2-5' } });
+    expect(r.status).toBe(206);
+    expect(r.headers.get('content-range')).toBe(`bytes 2-5/${content.length}`);
+    expect(await r.text()).toBe(content.slice(2, 6));
   });
 });
