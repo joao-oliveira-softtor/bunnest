@@ -42,9 +42,12 @@ const jsonLd = JSON.stringify({
 >
   <section>
     <h2>Start in three commands</h2>
-    <Code code={'bunx @softtor/create-bunnest my-api\ncd my-api\nbun dev'} lang="bash" />
+    <Code code={'bunx @softtor/create-bunnest@next my-api\ncd my-api\nbun dev'} lang="bash" />
     <p class="more">
-      Already have an app? Run <code>bun add @softtor/bunnest-platform</code> and pass <code>new BunAdapter()</code> to
+      1.0 is in release candidate: until 1.0.0 is out, install with the <code>next</code> tag as shown (without it you get 0.5.0).
+    </p>
+    <p class="more">
+      Already have an app? Run <code>bun add @softtor/bunnest-platform@next</code> and pass <code>new BunAdapter()</code> to
       <code>NestFactory.create()</code>. <a href={`${base}/docs/migrating-from-express/`}>Migration guide →</a>
     </p>
   </section>

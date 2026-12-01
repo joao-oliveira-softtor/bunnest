@@ -16,8 +16,10 @@ That is the whole migration. Controllers, pipes, guards, interceptors, filters, 
 
 ## Install
 
+1.0 is in release candidate: until 1.0.0 is out, install with the `next` tag as shown (without it you get 0.5.0).
+
 ```bash
-bun add @softtor/bunnest-platform
+bun add @softtor/bunnest-platform@next
 ```
 
 Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at the root: Bun resolves it from the working directory, and without `experimentalDecorators` it compiles TC39 decorators, which Nest cannot use.

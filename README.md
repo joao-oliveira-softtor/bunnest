@@ -21,7 +21,7 @@ Requires **Bun ≥ 1.4** (`bun upgrade`) and **NestJS ≥ 12**.
 ### New project
 
 ```bash
-bunx @softtor/create-bunnest my-api
+bunx @softtor/create-bunnest@next my-api
 cd my-api
 bun dev
 ```
@@ -31,7 +31,7 @@ This generates a NestJS 12 project with Zod validation, `bun test`, and no build
 ### Existing NestJS project
 
 ```bash
-bun add @softtor/bunnest-platform
+bun add @softtor/bunnest-platform@next
 ```
 
 Pass the adapter to `NestFactory.create()`. This is the only code change:
@@ -80,7 +80,7 @@ More in [Configuration](https://joao-oliveira-softtor.github.io/bunnest/docs/con
 | Package | What | Status |
 |---|---|---|
 | [`@softtor/bunnest-platform`](./packages/platform) | HTTP adapter running Nest on `Bun.serve()` | ready |
-| [`@softtor/create-bunnest`](./packages/create) | `nest new`, but on Bun: `bunx @softtor/create-bunnest my-api` | ready |
+| [`@softtor/create-bunnest`](./packages/create) | `nest new`, but on Bun: `bunx @softtor/create-bunnest@next my-api` | ready |
 | [`@softtor/bunnest-ws`](./packages/ws) | WebSocket gateways on `Bun.serve({ websocket })`, on the HTTP port | ready |
 | [`@softtor/bunnest-socket.io`](./packages/socket.io) | Socket.IO gateways on `Bun.serve()` through `@socket.io/bun-engine`, on the HTTP port | ready |
 | [`@softtor/bunnest-graphql`](./packages/graphql) | `@nestjs/graphql` drivers for Yoga and Apollo on the adapter | ready |
