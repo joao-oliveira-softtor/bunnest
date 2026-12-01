@@ -1047,12 +1047,24 @@ describe('multer fields and handlers that ignore the file', () => {
   test('field names that would pollute a prototype do not, and are not a 500', async () => {
     const t = await bootstrap(FieldsModule);
     try {
-      for (const name of ['constructor', '__proto__[x]', 'a[constructor]']) {
+      // the status and body real Express/multer answers, measured on the same app
+      const invalid = {
+        message: 'Invalid field name',
+        error: 'Bad Request',
+        statusCode: 400,
+      };
+      const answers: [string, number, unknown][] = [
+        ['constructor', 201, { keys: ['constructor'] }],
+        ['__proto__[x]', 400, invalid],
+        ['a[constructor]', 201, { keys: ['a'] }],
+      ];
+      for (const [name, status, body] of answers) {
         const res = await t.fetch(
           '/fields',
           form((f) => f.append(name, '1')),
         );
-        expect(res.status).toBeLessThan(500);
+        expect(res.status).toBe(status);
+        expect(await res.json()).toEqual(body);
         expect(({} as Record<string, unknown>).x).toBeUndefined();
         expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'x')).toBe(false);
       }
