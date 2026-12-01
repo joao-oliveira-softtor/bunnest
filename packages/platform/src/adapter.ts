@@ -312,10 +312,14 @@ export class BunAdapter extends AbstractHttpAdapter<
   ): (path: string, callback: Function) => unknown {
     return (path, callback) => {
       try {
-        const converted = LegacyRouteConverter.tryConvert(path);
-        return this.routerMethodFactory
-          .get(this.router as never, requestMethod)
-          .call(this.router, converted, callback as RequestHandler);
+        // The core marks an exact-match path with a trailing "$" ("/api$"): drop the mark and
+        // register an exact route, as the Express adapter does.
+        const isExactPath = path.endsWith('$');
+        const converted = LegacyRouteConverter.tryConvert(isExactPath ? path.slice(0, -1) : path);
+        let method = this.routerMethodFactory.get(this.router as never, requestMethod);
+        if (isExactPath && method === (this.router.use as unknown))
+          method = this.router.all as never;
+        return method.call(this.router, converted, callback as RequestHandler);
       } catch (e) {
         if (e instanceof TypeError) LegacyRouteConverter.printError(path);
         throw e;
