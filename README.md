@@ -77,6 +77,7 @@ More in [Configuration](https://joao-oliveira-softtor.github.io/bunnest/docs/con
 | [`@softtor/create-bunnest`](./packages/create) | `nest new`, but on Bun: `bunx @softtor/create-bunnest my-api` | ready |
 | [`@softtor/bunnest-ws`](./packages/ws) | WebSocket gateways on `Bun.serve({ websocket })`, on the HTTP port | ready |
 | [`@softtor/bunnest-socket.io`](./packages/socket.io) | Socket.IO gateways on `Bun.serve()` through `@socket.io/bun-engine`, on the HTTP port | ready |
+| [`@softtor/bunnest-graphql`](./packages/graphql) | `@nestjs/graphql` drivers for Yoga and Apollo on the adapter | ready |
 
 ## Repo layout
 
@@ -84,6 +85,7 @@ More in [Configuration](https://joao-oliveira-softtor.github.io/bunnest/docs/con
 packages/platform   the adapter and its integration tests against real Nest apps
 packages/ws         WebSocket gateways (@softtor/bunnest-ws)
 packages/socket.io  Socket.IO gateways (@softtor/bunnest-socket.io)
+packages/graphql    GraphQL drivers (@softtor/bunnest-graphql)
 packages/create     the generator (@softtor/create-bunnest); templates/base is the starter it copies
 examples/basic      minimal app: REST + Zod validation + SSE
 bench/              same app on express / fastify / node / bun adapters, one runtime
