@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Controller, Get, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { join } from 'node:path';
 import { bootstrap, type TestApp } from './helpers.js';
 
 // Set in beforeAll; the provider below resolves them with what Nest passes to onApplicationShutdown.
@@ -67,5 +68,52 @@ describe('enableShutdownHooks on SIGTERM', () => {
     process.kill = realKill;
     await expect(fetch(t!.url + '/')).rejects.toThrow();
     expect(process.listenerCount('SIGTERM')).toBe(listenersBefore);
+  });
+});
+
+// Ported from integration/hooks/e2e/enable-shutdown-hook.spec.ts (Nest v12.6.3, MIT). Each case runs the app in a
+// child process that signals itself; the script is passed by absolute path (Bun.spawn ignores a runtime PATH).
+const MAIN = join(import.meta.dir, 'official/enable-shutdown-hooks-main.ts');
+
+function runMain(...args: string[]) {
+  const result = Bun.spawnSync([process.execPath, MAIN, ...args], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    timeout: 15000,
+  });
+  return { out: result.stdout.toString(), exitCode: result.exitCode };
+}
+
+describe('enableShutdownHooks in a child process', () => {
+  it('calls the hooks for any shutdown signal when none are listed', () => {
+    const calls = runMain('SIGHUP')
+      .out.split('\n')
+      .map((c) => c.trim());
+    expect(calls[0]).toBe('beforeApplicationShutdown SIGHUP');
+    expect(calls[1]).toBe('onApplicationShutdown SIGHUP');
+  });
+
+  it('calls the hooks for a specific shutdown signal', () => {
+    const calls = runMain('SIGINT', 'SIGINT')
+      .out.split('\n')
+      .map((c) => c.trim());
+    expect(calls[0]).toBe('beforeApplicationShutdown SIGINT');
+    expect(calls[1]).toBe('onApplicationShutdown SIGINT');
+  });
+
+  it('ignores system signals which are not specified', () => {
+    expect(runMain('SIGINT', 'SIGHUP').out.trim()).toBe('');
+  });
+
+  it('ignores system signals if enableShutdownHooks was not called', () => {
+    expect(runMain('SIGINT', 'NONE').out.trim()).toBe('');
+  });
+
+  it('calls the hooks and exits cleanly with the useProcessExit option', () => {
+    const { out, exitCode } = runMain('SIGHUP', 'SIGHUP', 'graceful');
+    const calls = out.split('\n').map((c) => c.trim());
+    expect(calls[0]).toBe('beforeApplicationShutdown SIGHUP');
+    expect(calls[1]).toBe('onApplicationShutdown SIGHUP');
+    expect(exitCode).toBe(0);
   });
 });
