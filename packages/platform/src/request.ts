@@ -316,10 +316,10 @@ export function stripPort(host: string): string {
 export function hasBody(req: BunRequest): boolean {
   // A middleware may have edited the built header map; otherwise skip building it.
   const built = req['_headers'];
-  const get = (name: string) => (built ? built[name] : (req.native.headers.get(name) ?? undefined));
-  if (get('transfer-encoding') !== undefined) return true;
-  const len = get('content-length');
-  if (len !== undefined) return !Number.isNaN(Number(len)) && Number(len) > 0;
+  if ((built ? built['transfer-encoding'] : req.native.headers.get('transfer-encoding')) != null)
+    return true;
+  const len = built ? built['content-length'] : req.native.headers.get('content-length');
+  if (len != null) return !Number.isNaN(Number(len)) && Number(len) > 0;
   // In-process requests (adapter.fetch) carry no Content-Length; trust the Web Request.
   return req.native.body !== null;
 }
