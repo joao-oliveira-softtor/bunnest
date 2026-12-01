@@ -7,12 +7,11 @@ import {
   Payload,
   Transport,
 } from '@nestjs/microservices';
+import type { AddressInfo, Server } from 'node:net';
 import { firstValueFrom } from 'rxjs';
-import type { NestBunApplication } from '../src/index.js';
 import { bootstrap, type TestApp } from './helpers.js';
 
 const HOST = '127.0.0.1';
-const randomPort = () => 40000 + Math.floor(Math.random() * 20000);
 
 @Controller()
 class HybridController {
@@ -30,28 +29,20 @@ class HybridController {
 @Module({ controllers: [HybridController] })
 class HybridModule {}
 
-/** Retries once on a busy TCP port; closes the half-built app before retrying. */
+/** Binds the TCP microservice to port 0 and reads the port the OS picked. */
 async function startHybrid(): Promise<{ t: TestApp; port: number }> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const port = randomPort();
-    const started: { app?: NestBunApplication } = {};
-    try {
-      const t = await bootstrap(HybridModule, {
-        configure: async (app) => {
-          started.app = app;
-          app.connectMicroservice({ transport: Transport.TCP, options: { host: HOST, port } });
-          await app.startAllMicroservices();
-        },
+  let port = 0;
+  const t = await bootstrap(HybridModule, {
+    configure: async (app) => {
+      const micro = app.connectMicroservice({
+        transport: Transport.TCP,
+        options: { host: HOST, port: 0 },
       });
-      return { t, port };
-    } catch (err) {
-      await started.app?.close();
-      if (!String(err).includes('EADDRINUSE')) throw err;
-      lastErr = err;
-    }
-  }
-  throw lastErr;
+      await app.startAllMicroservices();
+      port = (micro.unwrap<Server>().address() as AddressInfo).port;
+    },
+  });
+  return { t, port };
 }
 
 describe('hybrid app: HTTP plus a TCP microservice', () => {
