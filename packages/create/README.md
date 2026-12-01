@@ -2,12 +2,14 @@
 
 `nest new`, but for the Bun runtime.
 
+1.0 is in release candidate: until 1.0.0 is out, install with the `next` tag as shown (without it you get 0.5.0).
+
 ```bash
-bunx @softtor/create-bunnest my-api                     # native Bun.serve() via @softtor/bunnest-platform
-bunx @softtor/create-bunnest my-api --adapter express   # Express platform, same shape as nest new
+bunx @softtor/create-bunnest@next my-api                     # native Bun.serve() via @softtor/bunnest-platform
+bunx @softtor/create-bunnest@next my-api --adapter express   # Express platform, same shape as nest new
 ```
 
-Also works as `bun create @softtor/bunnest my-api` or `npx @softtor/create-bunnest my-api`.
+Also works as `bun create @softtor/bunnest@next my-api` or `npx @softtor/create-bunnest@next my-api`.
 
 New projects start on the Bun adapter. Earlier versions of the generator defaulted to Express; to get that project (same shape as `nest new`), pass `--adapter express`.
 

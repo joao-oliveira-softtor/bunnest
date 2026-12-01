@@ -15,8 +15,10 @@ Most apps migrate by changing one import. This page lists what to check.
 + const app = await NestFactory.create<NestBunApplication>(AppModule, new BunAdapter());
 ```
 
+1.0 is in release candidate: until 1.0.0 is out, install with the `next` tag as shown (without it you get 0.5.0).
+
 ```bash
-bun add @softtor/bunnest-platform
+bun add @softtor/bunnest-platform@next
 ```
 
 ## 2. Replace the run scripts

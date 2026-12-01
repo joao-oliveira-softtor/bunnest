@@ -2,8 +2,10 @@
 
 NestJS Socket.IO gateways on `Bun.serve`, on the same port as the HTTP app. It is the counterpart of `@nestjs/platform-socket.io` for [`@softtor/bunnest-platform`](https://www.npmjs.com/package/@softtor/bunnest-platform), built on [`@socket.io/bun-engine`](https://github.com/socketio/bun-engine): gateways, namespaces, rooms, acknowledgements, `@SubscribeMessage()`, guards, pipes, interceptors and exception filters work unchanged.
 
+1.0 is in release candidate: until 1.0.0 is out, install with the `next` tag as shown (without it you get 0.5.0).
+
 ```bash
-bun add @softtor/bunnest-socket.io @nestjs/websockets @nestjs/platform-socket.io socket.io
+bun add @softtor/bunnest-socket.io@next @nestjs/websockets @nestjs/platform-socket.io socket.io
 ```
 
 ```ts
