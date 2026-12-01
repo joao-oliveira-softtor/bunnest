@@ -9,12 +9,15 @@ import {
   Module,
   type NestInterceptor,
   type ExecutionContext,
+  Catch,
   UnauthorizedException,
+  UseFilters,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
+  type GqlExceptionFilter,
   Args,
   Context,
   Field,
@@ -54,6 +57,15 @@ class DenyGuard implements CanActivate {
   }
 }
 
+// Port of tests/code-first/common/filters/unauthorized.filter.ts
+@Catch(UnauthorizedException)
+class UnauthorizedFilter implements GqlExceptionFilter {
+  catch(exception: UnauthorizedException) {
+    exception.message = 'Unauthorized error';
+    return exception;
+  }
+}
+
 @Injectable()
 class ShoutInterceptor implements NestInterceptor {
   intercept(_context: ExecutionContext, next: CallHandler) {
@@ -85,6 +97,7 @@ class CatsResolver {
 
   @Query(() => String)
   @UseGuards(DenyGuard)
+  @UseFilters(UnauthorizedFilter)
   secret() {
     return 'secret';
   }
@@ -94,10 +107,28 @@ class CatsResolver {
   quiet() {
     return 'quiet';
   }
+}
 
-  @Subscription(() => String)
-  async *greetings() {
-    yield { greetings: 'Hi' };
+// Port of subscription-over-http.spec.ts: the guard refuses every subscriber, so `resolve`
+// must never run when the subscription arrives as a plain HTTP request.
+let resolveCalls = 0;
+
+@Resolver()
+@UseGuards(DenyGuard)
+class AccountsResolver {
+  @Query(() => Int)
+  balance(): number {
+    return 0;
+  }
+
+  @Subscription(() => Int, {
+    resolve(_payload: unknown, args: { id: number }) {
+      resolveCalls++;
+      return args.id * 1000;
+    },
+  })
+  balanceChanged(@Args('id', { type: () => Int }) _id: number) {
+    throw new Error('Not reached: the guard refuses every subscriber');
   }
 }
 
@@ -120,7 +151,7 @@ function appModule(options: Partial<ApolloDriverConfig> = {}) {
       }),
     ],
     controllers: [RestController],
-    providers: [HelloResolver, CatsResolver],
+    providers: [HelloResolver, CatsResolver, AccountsResolver, DenyGuard],
   })
   class AppModule {}
   return AppModule;
@@ -258,8 +289,9 @@ describe('BunApolloDriver', () => {
     expect(r.status).toBe(200);
     expect(r.body.data).toBeNull();
     expect(r.body.errors[0].path).toEqual(['secret']);
+    expect(r.body.errors[0].message).toBe('Unauthorized error');
     expect(r.body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
-    expect(r.body.errors[0].extensions.originalError).toMatchObject({
+    expect(r.body.errors[0].extensions.originalError).toEqual({
       statusCode: 401,
       message: 'Unauthorized',
     });
@@ -300,14 +332,39 @@ describe('BunApolloDriver', () => {
     }
   });
 
-  it('refuses a subscription sent by POST with 400 BAD_REQUEST', async () => {
-    const r = await run('subscription { greetings }');
+  it('refuses a subscription operation sent as a POST', async () => {
+    resolveCalls = 0;
+    const r = await run('subscription { balanceChanged(id: 1) }');
     expect(r.status).toBe(400);
     expect(r.body.data).toBeUndefined();
-    expect(r.body.errors[0].message).toContain(
-      'Subscription operations are not supported over HTTP',
-    );
-    expect(r.body.errors[0].extensions.code).toBe('BAD_REQUEST');
+    expect(r.body.errors).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining('Subscription operations are not supported over HTTP'),
+        extensions: expect.objectContaining({ code: 'BAD_REQUEST' }),
+      }),
+    ]);
+    expect(resolveCalls).toBe(0);
+  });
+
+  it('refuses a subscription operation sent as a GET', async () => {
+    resolveCalls = 0;
+    const app = await boot();
+    try {
+      const query = encodeURIComponent('subscription { balanceChanged(id: 1) }');
+      const res = await send(app, `/graphql?query=${query}`, {
+        headers: { 'apollo-require-preflight': 'true' },
+      });
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(resolveCalls).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('still executes queries next to the refused subscription', async () => {
+    const r = await run('{ __typename }');
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ data: { __typename: 'Query' } });
   });
 
   it('serves GraphiQL to a browser GET', async () => {
