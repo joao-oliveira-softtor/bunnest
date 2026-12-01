@@ -26,7 +26,7 @@ const jsonLd = JSON.stringify({
   frontmatter={{
     title: 'Run NestJS on Bun, natively',
     description:
-      'bunnest is a NestJS adapter for Bun. Run your Nest app on Bun.serve() with a one-line change: faster than Express and Fastify in its published benchmarks, no build step, tested against NestJS\'s own integration suite.',
+      'bunnest is a NestJS adapter for Bun. Run your Nest app on Bun.serve() with a one-line change: faster than Express and on par with Fastify and platform-node in its benchmarks, no build step, tested against NestJS\'s own integration suite.',
     template: 'splash',
     head: [{ tag: 'script', attrs: { type: 'application/ld+json' }, content: jsonLd }],
     hero: {
@@ -84,10 +84,10 @@ const jsonLd = JSON.stringify({
       server removes it, and brings Web-standard primitives with it.
     </p>
     <CardGrid>
-      <Card title="Faster than Express and Fastify" icon="rocket">
-        Same app, same runtime, same machine: more requests per second on both JSON reads and JSON writes, in the
-        <a href={`${base}/docs/benchmarks/`}>published benchmarks</a>; <code>@nestjs/platform-node</code> is not
-        measured yet.
+      <Card title="Faster than Express, on par with Fastify" icon="rocket">
+        Same app, same runtime, same machine: about 1.5x the requests per second of <code>@nestjs/platform-express</code>,
+        and on par with <code>@nestjs/platform-fastify</code> and <code>@nestjs/platform-node</code>, in our
+        <a href={`${base}/docs/benchmarks/`}>benchmarks</a>.
       </Card>
       <Card title="One-line migration" icon="approve-check">
         Pass <code>new BunAdapter()</code> to <code>NestFactory.create()</code>. Controllers, pipes, guards, filters,

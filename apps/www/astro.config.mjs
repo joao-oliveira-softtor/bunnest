@@ -15,7 +15,7 @@ export default defineConfig({
     starlight({
       title: 'bunnest',
       description:
-        'bunnest is a NestJS adapter for Bun: run your Nest app natively on Bun.serve(), faster than Express and Fastify in its published benchmarks, with a one-line change.',
+        'bunnest is a NestJS adapter for Bun: run your Nest app natively on Bun.serve(), faster than Express and on par with Fastify and platform-node in its benchmarks, with a one-line change.',
       logo: { src: './src/assets/logo.svg', alt: 'bunnest' },
       head: [
         { tag: 'meta', attrs: { property: 'og:image', content: `${site}${base}/og.png` } },
