@@ -41,8 +41,9 @@ import { BunApolloDriver } from '../src/apollo.js';
 
 // Ports of nestjs/nest v12.6.3 integration/graphql-code-first and graphql-schema-first e2e specs.
 // Differences from the official files: BunApolloDriver and BunAdapter instead of ApolloDriver and
-// Express (requests go through adapter.fetch instead of supertest), and no Subscription resolvers
-// (graphql-ws is not supported).
+// Express; requests go through adapter.fetch, not a TCP listener, instead of supertest. Dropped
+// fixtures: the Subscription resolvers and PubSub (graphql-ws is not supported), DateScalar (no
+// asserted query uses it) and DataInterceptor (an identity tap).
 
 // ---- code-first fixtures (integration/graphql-code-first/src) ----
 
@@ -320,7 +321,7 @@ type App = Awaited<ReturnType<typeof NestFactory.create>>;
 let app: App;
 
 afterEach(async () => {
-  await app.close();
+  await app?.close();
 });
 
 async function boot(module: new () => unknown, pipes = false) {
