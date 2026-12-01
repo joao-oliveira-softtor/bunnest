@@ -487,35 +487,40 @@ export class BunAdapter extends AbstractHttpAdapter<
   /** `app.set(key)` reads a setting; `app.set(key, value)` writes one (Express subset: views, trust proxy, query parser). */
   set(key: string, ...value: unknown[]): unknown {
     if (value.length === 0) return this.settings.get(key);
-    if (key === 'views') return this.setBaseViewsDir(value[0] as string | string[]);
-    if (key === 'view engine') return this.setViewEngine(value[0] as ViewEngineOption);
-    if (key === 'strict routing' || key === 'case sensitive routing') {
-      this.settings.set(key, value[0]);
-      // Layers already added keep the old flags, so a late change would mix both behaviors.
-      if (this.router.hasPathLayers) {
-        this.logger.warn(
-          `app.set('${key}') has no effect after routes are registered; set it before app.init() or app.listen()`,
-        );
-      } else if (key === 'strict routing') this.router.strict = !!value[0];
-      else this.router.caseSensitive = !!value[0];
-      return this;
+    switch (key) {
+      case 'views':
+        return this.setBaseViewsDir(value[0] as string | string[]);
+      case 'view engine':
+        return this.setViewEngine(value[0] as ViewEngineOption);
+      case 'strict routing':
+      case 'case sensitive routing':
+        this.settings.set(key, value[0]);
+        // Layers already added keep the old flags, so a late change would mix both behaviors.
+        if (this.router.hasPathLayers) {
+          this.logger.warn(
+            `app.set('${key}') has no effect after routes are registered; set it before app.init() or app.listen()`,
+          );
+        } else if (key === 'strict routing') this.router.strict = !!value[0];
+        else this.router.caseSensitive = !!value[0];
+        return this;
+      case 'trust proxy':
+        this.settings.set(key, value[0]);
+        this.trustProxy = compileTrust(value[0]);
+        return this;
+      case 'query parser':
+        this.settings.set(key, value[0]);
+        this.queryParser = compileQueryParser(value[0]);
+        return this;
+      default:
+        this.settings.set(key, value[0]);
+        // The adapter never sends X-Powered-By, so that setting needs no effect.
+        if (key !== 'x-powered-by') {
+          this.logger.warn(
+            `app.set('${key}') has no effect on BunAdapter; use the BunAdapter options.`,
+          );
+        }
+        return this;
     }
-    this.settings.set(key, value[0]);
-    if (key === 'trust proxy') {
-      this.trustProxy = compileTrust(value[0]);
-      return this;
-    }
-    if (key === 'query parser') {
-      this.queryParser = compileQueryParser(value[0]);
-      return this;
-    }
-    // The adapter never sends X-Powered-By, so that setting needs no effect.
-    if (key !== 'x-powered-by') {
-      this.logger.warn(
-        `app.set('${key}') has no effect on BunAdapter; use the BunAdapter options.`,
-      );
-    }
-    return this;
   }
 
   enable(key: string): this {
