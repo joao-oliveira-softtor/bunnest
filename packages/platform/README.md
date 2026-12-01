@@ -62,6 +62,9 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | Static assets with ETag / Last-Modified / 304, byte ranges (206 / 416), `extensions` | ✅ |
 | `res.sendFile()` / `res.download()` with `root`, ranges, ETag / 304, 404, directory fall-through and callback | ✅ |
 | `StreamableFile` edge cases: `HEAD`, 204/304, client disconnect, mid-stream failure | ✅ |
+| Handler returning a `Response`, `ReadableStream`, async iterable or `Readable` | ✅ |
+| SSE and `Observable` responses, as in the official Nest suite | ✅ |
+| A header value Node rejects (for example `'€'`) answers 500 | ✅ |
 | Backpressure: a streamed response stops pulling its source while the client does not read | ✅ |
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
 | `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)`, `app.enable()` / `app.disable()` | ✅ |

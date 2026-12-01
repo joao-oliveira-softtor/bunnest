@@ -61,6 +61,16 @@ Bun answers `Range` requests on its own for any whole file sent with `Bun.file()
 - A missing file is a Nest `HttpException` with status 404 and the message `Not Found` (plus `code: 'ENOENT'`, `status` and `statusCode`). Express passes the `fs` error, whose message holds the absolute path.
 - The callback runs once the file is handed to Bun, not when the last byte reaches the client. If reading fails after that, the connection is cut.
 
+## Streaming responses
+
+Five limits of `Bun.serve()` show up when a handler streams:
+
+- **Headers wait for the first byte.** Bun sends the status and headers together with the first non-empty chunk, so a stream that yields an empty chunk first does not flush its headers early.
+- **No pipelined async requests.** A client that sends a second request on the same connection before the first answer is complete gets nothing back while the first handler is async. Browsers and `fetch()` do not pipeline.
+- **Content-Length or chunked.** When a stream is already closed by the time Bun reads it, Bun sends `Content-Length` instead of `Transfer-Encoding: chunked`. The body is the same.
+- **`fetch()` responses keep their encoding headers.** Returning what `fetch()` gives you sends the decoded body with the upstream `Content-Encoding` and `Content-Length`. Delete those headers in the handler if the client cannot cope.
+- **Long streams lose Content-Length.** Bun drops `Content-Length` on a streamed body that is still open when sent and uses chunked.
+
 ## `req.raw` does not exist
 
 Nest reads `req.raw` as a Node `IncomingMessage` for SSE. The Web `Request` is exposed as `req.native` instead.
