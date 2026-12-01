@@ -15,12 +15,12 @@ Requires **Bun ≥ 1.4** (`bun upgrade`) and **NestJS ≥ 12**.
 ### New project
 
 ```bash
-bunx @softtor/create-bunnest my-api --adapter bun
+bunx @softtor/create-bunnest my-api
 cd my-api
 bun dev
 ```
 
-This generates a NestJS 12 project with Zod validation, `bun test`, and no build step. Leave out `--adapter bun` to start on Express instead. All flags are in the [`@softtor/create-bunnest` README](./packages/create).
+This generates a NestJS 12 project with Zod validation, `bun test`, and no build step. Add `--adapter express` to start on Express instead (the generator's default before this release). All flags are in the [`@softtor/create-bunnest` README](./packages/create).
 
 ### Existing NestJS project
 
