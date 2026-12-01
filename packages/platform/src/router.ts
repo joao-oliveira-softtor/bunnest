@@ -80,7 +80,11 @@ export class Router {
     const matcher =
       matchAll && !end
         ? null
-        : match<Record<string, string>>(path ?? '/', { end, decode: decodeURIComponent });
+        : // Express' router "loosens" paths: `/users/` is registered as `/users`, then matches both.
+          match<Record<string, string>>(path!.replace(/\/+$/, '') || '/', {
+            end,
+            decode: decodeURIComponent,
+          });
     this.layers.push({ method, path, matcher, handler, isError: handler.length === 4 });
   }
 

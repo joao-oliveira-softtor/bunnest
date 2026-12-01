@@ -116,8 +116,8 @@ export function request(t: TestApp): Record<(typeof VERBS)[number], (path: strin
     VERBS.map((verb) => [
       verb,
       (path: string) =>
-        new TestRequest(verb.toUpperCase(), (typeof t === 'string' ? t : t.url) + path, (req) =>
-          typeof t !== 'string' && path.startsWith('//') ? t.adapter.fetch(req) : fetch(req),
+        new TestRequest(verb.toUpperCase(), t.url + path, (req) =>
+          path.startsWith('//') ? t.adapter.fetch(req) : fetch(req),
         ),
     ]),
   ) as never;

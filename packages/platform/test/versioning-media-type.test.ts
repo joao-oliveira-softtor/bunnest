@@ -22,7 +22,7 @@ describe('Media Type Versioning', () => {
 
     describe('GET /', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json;v=1',
@@ -32,7 +32,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json;v=2',
@@ -49,7 +49,7 @@ describe('Media Type Versioning', () => {
         'application/json;v="\\2"',
         'application/json;v=2;note="unterminated',
       ])('V2 with quoted parameters: %s', async (acceptHeader) => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({ Accept: acceptHeader })
           .expect(200)
@@ -59,12 +59,12 @@ describe('Media Type Versioning', () => {
       it.each(['application/json;note="a;v=2', 'text/html;note="a,application/json;v=2'])(
         'ignores a version after an unterminated quote: %s',
         async (acceptHeader) => {
-          await request(t.url).get('/').set({ Accept: acceptHeader }).expect(404);
+          await request(t).get('/').set({ Accept: acceptHeader }).expect(404);
         },
       );
 
       it('V2 after other parameters', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json;q=0.9;v=2',
@@ -74,7 +74,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2 in a list of media types', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'text/html, application/json;v=2, */*;q=0.1',
@@ -84,7 +84,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json;v=3',
@@ -93,7 +93,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json',
@@ -102,13 +102,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/').expect(404);
+        await request(t).get('/').expect(404);
       });
     });
 
     describe('GET /:param', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/param/hello')
           .set({
             Accept: 'application/json;v=1',
@@ -118,7 +118,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/param/hello')
           .set({
             Accept: 'application/json;v=2',
@@ -128,7 +128,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/param/hello')
           .set({
             Accept: 'application/json;v=3',
@@ -137,7 +137,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/param/hello')
           .set({
             Accept: '',
@@ -146,13 +146,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/').expect(404);
+        await request(t).get('/').expect(404);
       });
     });
 
     describe('GET /multiple', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple')
           .set({
             Accept: 'application/json;v=1',
@@ -162,7 +162,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple')
           .set({
             Accept: 'application/json;v=2',
@@ -172,7 +172,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple')
           .set({
             Accept: 'application/json;v=3',
@@ -181,7 +181,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple')
           .set({
             Accept: 'application/json',
@@ -190,13 +190,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/multiple').expect(404);
+        await request(t).get('/multiple').expect(404);
       });
     });
 
     describe('GET /neutral', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/neutral')
           .set({
             Accept: 'application/json;v=1',
@@ -206,7 +206,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/neutral')
           .set({
             Accept: 'application/json;v=2',
@@ -216,7 +216,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/neutral')
           .set({
             Accept: 'application/json',
@@ -226,13 +226,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/neutral').expect(200).expect('Neutral');
+        await request(t).get('/neutral').expect(200).expect('Neutral');
       });
     });
 
     describe('GET /override', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override')
           .set({
             Accept: 'application/json;v=1',
@@ -242,7 +242,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override')
           .set({
             Accept: 'application/json;v=2',
@@ -252,7 +252,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override')
           .set({
             Accept: 'application/json;v=3',
@@ -261,7 +261,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override')
           .set({
             Accept: 'application/json',
@@ -270,13 +270,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/override').expect(404);
+        await request(t).get('/override').expect(404);
       });
     });
 
     describe('GET /override-partial', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override-partial')
           .set({
             Accept: 'application/json;v=1',
@@ -286,7 +286,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override-partial')
           .set({
             Accept: 'application/json;v=2',
@@ -296,7 +296,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override-partial')
           .set({
             Accept: 'application/json;v=3',
@@ -305,7 +305,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override-partial')
           .set({
             Accept: 'application/json',
@@ -314,13 +314,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/override-partial').expect(404);
+        await request(t).get('/override-partial').expect(404);
       });
     });
 
     describe('GET /foo/bar', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/foo/bar')
           .set({
             Accept: 'application/json;v=1',
@@ -330,7 +330,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/foo/bar')
           .set({
             Accept: 'application/json;v=2',
@@ -340,7 +340,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/foo/bar')
           .set({
             Accept: 'application/json;v=3',
@@ -350,7 +350,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/foo/bar')
           .set({
             Accept: 'application/json',
@@ -360,13 +360,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/foo/bar').expect(200).expect('Hello FooBar!');
+        await request(t).get('/foo/bar').expect(200).expect('Hello FooBar!');
       });
     });
 
     describe('GET /multiple-neutral', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple-neutral')
           .set({
             Accept: 'application/json;v=1',
@@ -375,7 +375,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple-neutral')
           .set({
             Accept: 'application/json;v=2',
@@ -385,7 +385,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple-neutral')
           .set({
             Accept: 'application/json',
@@ -397,7 +397,7 @@ describe('Media Type Versioning', () => {
       it.each(['application/json;note="a;v=1"', 'text/html;note="a,application/json;v=1"'])(
         'No Version with a quoted parameter: %s',
         async (acceptHeader) => {
-          await request(t.url)
+          await request(t)
             .get('/multiple-neutral')
             .set({ Accept: acceptHeader })
             .expect(200)
@@ -408,7 +408,7 @@ describe('Media Type Versioning', () => {
       it.each(['application/json;note="a;v=2', 'text/html;note="a,application/json;v=2'])(
         'treats a version after an unterminated quote as unversioned: %s',
         async (acceptHeader) => {
-          await request(t.url)
+          await request(t)
             .get('/multiple-neutral')
             .set({ Accept: acceptHeader })
             .expect(200)
@@ -417,7 +417,7 @@ describe('Media Type Versioning', () => {
       );
 
       it('No Version with other parameters', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple-neutral')
           .set({
             Accept: 'application/json;charset=utf-8',
@@ -427,7 +427,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple-neutral')
           .expect(200)
           .expect('Multiple Versions Neutral or 2');
@@ -455,7 +455,7 @@ describe('Media Type Versioning', () => {
 
     describe('GET /', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json;v=1',
@@ -465,7 +465,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json;v=2',
@@ -475,7 +475,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json;v=3',
@@ -484,7 +484,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/')
           .set({
             Accept: 'application/json',
@@ -493,13 +493,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/').expect(404);
+        await request(t).get('/').expect(404);
       });
     });
 
     describe('GET /:param', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/param/hello')
           .set({
             Accept: 'application/json;v=1',
@@ -509,7 +509,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/param/hello')
           .set({
             Accept: 'application/json;v=2',
@@ -519,7 +519,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/param/hello')
           .set({
             Accept: 'application/json;v=3',
@@ -528,7 +528,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/param/hello')
           .set({
             Accept: '',
@@ -537,13 +537,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/').expect(404);
+        await request(t).get('/').expect(404);
       });
     });
 
     describe('GET /multiple', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple')
           .set({
             Accept: 'application/json;v=1',
@@ -553,7 +553,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple')
           .set({
             Accept: 'application/json;v=2',
@@ -563,7 +563,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple')
           .set({
             Accept: 'application/json;v=3',
@@ -572,7 +572,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/multiple')
           .set({
             Accept: 'application/json',
@@ -581,13 +581,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/multiple').expect(404);
+        await request(t).get('/multiple').expect(404);
       });
     });
 
     describe('GET /neutral', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/neutral')
           .set({
             Accept: 'application/json;v=1',
@@ -597,7 +597,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/neutral')
           .set({
             Accept: 'application/json;v=2',
@@ -607,7 +607,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/neutral')
           .set({
             Accept: 'application/json',
@@ -617,13 +617,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/neutral').expect(200).expect('Neutral');
+        await request(t).get('/neutral').expect(200).expect('Neutral');
       });
     });
 
     describe('GET /override', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override')
           .set({
             Accept: 'application/json;v=1',
@@ -633,7 +633,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override')
           .set({
             Accept: 'application/json;v=2',
@@ -643,7 +643,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override')
           .set({
             Accept: 'application/json;v=3',
@@ -652,7 +652,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override')
           .set({
             Accept: 'application/json',
@@ -661,13 +661,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/override').expect(404);
+        await request(t).get('/override').expect(404);
       });
     });
 
     describe('GET /override-partial', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override-partial')
           .set({
             Accept: 'application/json;v=1',
@@ -677,7 +677,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override-partial')
           .set({
             Accept: 'application/json;v=2',
@@ -687,7 +687,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override-partial')
           .set({
             Accept: 'application/json;v=3',
@@ -696,7 +696,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/override-partial')
           .set({
             Accept: 'application/json',
@@ -705,13 +705,13 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/override-partial').expect(404);
+        await request(t).get('/override-partial').expect(404);
       });
     });
 
     describe('GET /foo/bar', () => {
       it('V1', async () => {
-        await request(t.url)
+        await request(t)
           .get('/foo/bar')
           .set({
             Accept: 'application/json;v=1',
@@ -721,7 +721,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V2', async () => {
-        await request(t.url)
+        await request(t)
           .get('/foo/bar')
           .set({
             Accept: 'application/json;v=2',
@@ -730,7 +730,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('V3', async () => {
-        await request(t.url)
+        await request(t)
           .get('/foo/bar')
           .set({
             Accept: 'application/json;v=3',
@@ -739,7 +739,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Version', async () => {
-        await request(t.url)
+        await request(t)
           .get('/foo/bar')
           .set({
             Accept: 'application/json',
@@ -748,7 +748,7 @@ describe('Media Type Versioning', () => {
       });
 
       it('No Header', async () => {
-        await request(t.url).get('/foo/bar').expect(404);
+        await request(t).get('/foo/bar').expect(404);
       });
     });
 
