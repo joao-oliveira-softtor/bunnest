@@ -39,6 +39,19 @@ it('creates a user', async () => {
 
 The host in the URL does not matter; only the path, method, headers and body are used.
 
+## Coming from Fastify or `@nestjs/platform-node`
+
+`app.inject()` (light-my-request, on `@nestjs/platform-fastify` and `@nestjs/platform-node`) has no counterpart on this adapter. `adapter.fetch()` does the same job with the Web `Request` and `Response`:
+
+| `app.inject()`                                          | `adapter.fetch()`                                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `inject({ method, url })`                               | `adapter.fetch(new Request(url, { method }))`                                        |
+| `payload` (or `body`), `headers`                        | `body` and `headers` in the `Request` init; set `content-type` yourself              |
+| `res.statusCode`, `res.headers`, `res.json()`           | `res.status`, `res.headers.get('name')`, `await res.json()`                          |
+| `res.payload` (or `res.body`)                           | `await res.text()`                                                                   |
+
+A POST with no body reaches the handler with `@Body()` undefined, as it does over the network.
+
 ## Over a real socket
 
 When you want the real thing, listen on port 0 and use `fetch`:
