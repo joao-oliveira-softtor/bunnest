@@ -310,18 +310,29 @@ const unescapeLatin1 = (part: string) =>
 const numericEntities = (value: string) =>
   value.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
 
+function addValue(out: Record<string, string | string[]>, key: string, value: string): void {
+  const existing = Object.hasOwn(out, key) ? out[key] : undefined;
+  if (existing === undefined) out[key] = value;
+  else if (Array.isArray(existing)) existing.push(value);
+  else out[key] = [existing, value];
+}
+
+function addLatin1Pair(
+  out: Record<string, string | string[]>,
+  pair: string,
+  entities: boolean | undefined,
+): void {
+  const eq = pair.indexOf('=');
+  const key = unescapeLatin1(eq === -1 ? pair : pair.slice(0, eq));
+  let value = eq === -1 ? '' : unescapeLatin1(pair.slice(eq + 1));
+  if (eq !== -1 && entities) value = numericEntities(value);
+  addValue(out, key, value);
+}
+
 function parseLatin1Form(text: string, entities: boolean | undefined) {
   const out: Record<string, string | string[]> = {};
   for (const pair of text.split('&')) {
-    if (!pair) continue;
-    const eq = pair.indexOf('=');
-    const key = unescapeLatin1(eq === -1 ? pair : pair.slice(0, eq));
-    let value = eq === -1 ? '' : unescapeLatin1(pair.slice(eq + 1));
-    if (eq !== -1 && entities) value = numericEntities(value);
-    const existing = Object.hasOwn(out, key) ? out[key] : undefined;
-    if (existing === undefined) out[key] = value;
-    else if (Array.isArray(existing)) existing.push(value);
-    else out[key] = [existing, value];
+    if (pair) addLatin1Pair(out, pair, entities);
   }
   return out;
 }
