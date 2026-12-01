@@ -10,7 +10,7 @@ export interface ScaffoldOptions {
   dir: string;
   /** Package name written to package.json. Defaults to the directory's basename. */
   name?: string;
-  /** HTTP platform. `express` matches `nest new`; `bun` uses @softtor/bunnest-platform. */
+  /** HTTP platform. `bun` (default) uses @softtor/bunnest-platform; `express` matches `nest new`. */
   adapter?: Adapter;
   /** Overwrite a non-empty directory. */
   force?: boolean;
@@ -33,7 +33,7 @@ export const PLATFORM_VERSION = '^0.5.0';
 export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult> {
   const dir = resolve(options.dir);
   const name = options.name ?? toPackageName(dir.split(/[\\/]/).pop() ?? 'nest-bun-app');
-  const adapter: Adapter = options.adapter ?? 'express';
+  const adapter: Adapter = options.adapter ?? 'bun';
 
   if (existsSync(dir)) {
     const entries = await readdir(dir);

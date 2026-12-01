@@ -49,7 +49,7 @@ async function generateAndVerify(adapter: Adapter) {
 }
 
 describe('@softtor/create-bunnest', () => {
-  it('express (default) generates the same project as the nest-bun template', async () => {
+  it('--adapter express generates the same project as the nest-bun template', async () => {
     const { pkg } = await generateAndVerify('express');
     expect(pkg.dependencies['@nestjs/platform-express']).toBeDefined();
     expect(pkg.dependencies['@softtor/bunnest-platform']).toBeUndefined();
@@ -63,6 +63,33 @@ describe('@softtor/create-bunnest', () => {
     expect(await readFile(join(dir, 'src/main.ts'), 'utf8')).toContain('new BunAdapter()');
     expect(await readFile(join(dir, 'README.md'), 'utf8')).toContain('@softtor/bunnest-platform');
   }, 120_000);
+
+  it('defaults to the bun adapter', async () => {
+    const dir = join(root, 'app-default');
+    const result = await scaffold({ dir });
+    expect(result.adapter).toBe('bun');
+    const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
+    expect(pkg.dependencies['@softtor/bunnest-platform']).toBe(PLATFORM_VERSION);
+    expect(pkg.dependencies['@nestjs/platform-express']).toBeUndefined();
+    expect(await readFile(join(dir, 'src/main.ts'), 'utf8')).toContain('new BunAdapter()');
+  });
+
+  it('the CLI defaults to bun without a prompt', async () => {
+    const cli = join(import.meta.dir, '../src/index.ts');
+    const flags = ['--yes', '--no-install', '--no-git'];
+    const runs = [
+      ['cli-default', [], true],
+      ['cli-bun', ['--adapter', 'bun'], true],
+      ['cli-express', ['--adapter', 'express'], false],
+    ] as const;
+    for (const [name, extra, isBun] of runs) {
+      const dir = join(root, name);
+      await exec(['bun', cli, dir, ...flags, ...extra], root);
+      const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
+      expect(pkg.dependencies['@softtor/bunnest-platform'] !== undefined).toBe(isBun);
+      expect(pkg.dependencies['@nestjs/platform-express'] !== undefined).toBe(!isBun);
+    }
+  }, 30_000);
 
   it('refuses a non-empty directory unless forced', async () => {
     const dir = join(root, 'app-express');
