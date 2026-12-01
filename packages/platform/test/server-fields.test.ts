@@ -40,11 +40,12 @@ const upgrading = (extra: Partial<BunUpgradeHook> = {}): BunUpgradeHook => ({
 /** Records every `Bun.sleep` the shutdown loop asks for, and tells the test about each one. */
 const realSleep = Bun.sleep;
 const sleeps: number[] = [];
-const spySleep = (onSleep?: (ms: number) => void) => {
+/** A promise returned by `onSleep` replaces the real wait. */
+const spySleep = (onSleep?: (ms: number) => unknown) => {
   Bun.sleep = ((ms: number) => {
     sleeps.push(ms);
-    onSleep?.(ms);
-    return realSleep(ms);
+    const wait = onSleep?.(ms);
+    return wait instanceof Promise ? wait : realSleep(ms);
   }) as typeof Bun.sleep;
 };
 
@@ -387,8 +388,12 @@ describe('BunHttpServer', () => {
       let second: Promise<number> | undefined;
       spySleep((ms) => {
         if (ms === 5) gateA.resolve();
-        // A has finished and the 50 ms grace begins: B arrives on the same connection.
-        if (ms === 50 && !second) second = get('/b');
+        // A has finished and the grace begins: B arrives on the same connection, and the grace
+        // lasts until B is in flight.
+        if (ms === 50 && !second) {
+          second = get('/b');
+          return startedB.promise;
+        }
       });
       const first = get('/a');
       await startedA.promise;
