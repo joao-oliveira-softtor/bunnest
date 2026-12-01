@@ -65,6 +65,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `trustProxy` as a list, CIDR or `(addr, hop) => boolean` (`'loopback'`, `['10.0.0.0/8']`; not a hop count) | ✅ |
 | `maxParamLength` (longer route parameters do not match; `414` if nothing else serves the request) | ✅ |
 | `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
+| `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
 | Multipart via the `@UploadedFile()` decorator | ⏳ planned |
