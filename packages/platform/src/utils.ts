@@ -7,7 +7,7 @@ export const addLeadingSlash = (path?: string): string =>
   path ? (path.charAt(0) !== '/' ? `/${path}` : path) : '';
 
 export const stripEndSlash = (path: string): string =>
-  path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+  path.endsWith('/') ? path.slice(0, -1) : path;
 
 /** Express 5's "simple" query parser: repeated keys become arrays, no nesting. */
 export function parseQuery(search: string): Record<string, string | string[]> {
