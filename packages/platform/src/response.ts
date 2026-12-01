@@ -125,6 +125,7 @@ export class BunResponse extends Writable {
 
   setHeader(name: string, value: HeaderValue | number): this {
     this.assertHeadersNotSent();
+    assertHeaderName(name);
     assertHeaderValue(name, value);
     const key = name.toLowerCase();
     this.headerMap.set(key, {
@@ -159,6 +160,7 @@ export class BunResponse extends Writable {
 
   appendHeader(name: string, value: HeaderValue): this {
     this.assertHeadersNotSent();
+    assertHeaderName(name);
     assertHeaderValue(name, value);
     const key = name.toLowerCase();
     const existing = this.headerMap.get(key);
@@ -605,6 +607,17 @@ export class BunResponse extends Writable {
 
   /** @internal set by the adapter */
   viewRenderer?: (view: string, options: object) => Promise<string>;
+}
+
+/** RFC 9110 token, what Node accepts as a header name. */
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+function assertHeaderName(name: string): void {
+  if (!TOKEN.test(name)) {
+    throw Object.assign(new TypeError(`Header name must be a valid HTTP token ["${name}"]`), {
+      code: 'ERR_INVALID_HTTP_TOKEN',
+    });
+  }
 }
 
 /** Node's `res.setHeader` throws for a value with a character outside `\t\x20-\x7e\x80-\xff`. */
