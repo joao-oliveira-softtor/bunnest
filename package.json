@@ -8,9 +8,9 @@
     "bench"
   ],
   "scripts": {
-    "test": "bun test packages/platform packages/ws packages/socket.io packages/create/test scripts",
-    "typecheck": "bun run --filter '@softtor/bunnest-platform' --filter '@softtor/bunnest-ws' --filter '@softtor/bunnest-socket.io' --filter '@softtor/create-bunnest' --filter '@softtor/bunnest-example-basic' typecheck",
-    "build": "bun run --filter '@softtor/bunnest-platform' --filter '@softtor/bunnest-ws' --filter '@softtor/bunnest-socket.io' --filter '@softtor/create-bunnest' --filter '@softtor/bunnest-www' build",
+    "test": "bun test packages/platform packages/ws packages/socket.io packages/graphql packages/create/test scripts",
+    "typecheck": "bun run --filter '@softtor/bunnest-platform' --filter '@softtor/bunnest-ws' --filter '@softtor/bunnest-socket.io' --filter '@softtor/bunnest-graphql' --filter '@softtor/create-bunnest' --filter '@softtor/bunnest-example-basic' typecheck",
+    "build": "bun run --filter '@softtor/bunnest-platform' --filter '@softtor/bunnest-ws' --filter '@softtor/bunnest-socket.io' --filter '@softtor/bunnest-graphql' --filter '@softtor/create-bunnest' --filter '@softtor/bunnest-www' build",
     "lint": "oxlint --deny-warnings",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

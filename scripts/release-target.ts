@@ -47,7 +47,7 @@ export function isPublished(exitCode: number, stdout: string, version: string): 
 }
 
 /** ws, socket.io and create pin the exact platform version, so platform goes out first. */
-const PUBLISH_ORDER = ['platform', 'ws', 'socket.io', 'create'];
+const PUBLISH_ORDER = ['platform', 'ws', 'socket.io', 'graphql', 'create'];
 
 /** Folder names of the public packages in publish order; throws on a package with no slot. */
 export function publishOrder(dirs: string[]): string[] {
