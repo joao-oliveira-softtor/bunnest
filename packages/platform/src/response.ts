@@ -1,7 +1,20 @@
-import { Writable } from 'node:stream';
+import { stat } from 'node:fs/promises';
+import { isAbsolute, join, normalize, resolve as resolvePath, sep } from 'node:path';
+import type { Stats } from 'node:fs';
+import { pipeline, Readable, Writable } from 'node:stream';
+import { HttpException } from '@nestjs/common';
 import type { BunFile } from 'bun';
 import type { BunRequest } from './request.js';
-import { isObject, lookupType, normalizeContentType, statusText } from './utils.js';
+import type { NextFunction } from './router.js';
+import { contentDisposition, sendStat, type SendOptions } from './send.js';
+import {
+  escapeHtml,
+  isObject,
+  lookupType,
+  negotiateRedirectType,
+  normalizeContentType,
+  statusText,
+} from './utils.js';
 
 export interface CookieOptions {
   maxAge?: number;
@@ -16,10 +29,31 @@ export interface CookieOptions {
   encode?: (value: string) => string;
 }
 
+export type SendFileOptions = SendOptions & {
+  root?: string;
+  headers?: Record<string, string>;
+  dotfiles?: 'allow' | 'deny' | 'ignore';
+};
+
+type FileError = Error & { status: number; code?: string };
+const UP_PATH = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+const NOT_FOUND_CODES = new Set(['ENOENT', 'ENAMETOOLONG', 'ENOTDIR']);
+
+/** The error `sendFile` reports: Nest's own `HttpException`, plus the `send`/`http-errors` fields. */
+function fileError(status: number, code?: string): FileError {
+  return Object.assign(new HttpException(statusText(status), status), {
+    code,
+    statusCode: status,
+    expose: true,
+  }) as unknown as FileError;
+}
+
 type HeaderValue = string | string[];
 type Mode = 'idle' | 'buffered' | 'streaming';
 
 const EMPTY_STATUSES = new Set([204, 205, 304]);
+/** Bytes queued for the socket before `_write` holds its callback (backpressure). */
+const STREAM_HWM = 64 * 1024;
 
 /**
  * Express-shaped response that implements the `node:stream` Writable
@@ -51,6 +85,9 @@ export class BunResponse extends Writable {
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   private resolveResponse!: (response: Response) => void;
   private fileBody: BunFile | null = null;
+  private noRanges = false;
+  /** Callback of the last write, held until the socket has read what is queued. */
+  private pendingWrite: (() => void) | null = null;
 
   constructor(req: BunRequest) {
     super({ decodeStrings: true });
@@ -77,6 +114,18 @@ export class BunResponse extends Writable {
     return this.committed;
   }
 
+  private headWritten = false;
+
+  /** Node holds the header block or `null`; express-session and on-headers only test truthiness. */
+  get _header(): boolean {
+    return this.headWritten || this.committed;
+  }
+
+  /** Goes through `this.writeHead` so a wrapper installed by on-headers sees it. */
+  _implicitHeader(): void {
+    this.writeHead(this.statusCode);
+  }
+
   /** Node's deprecated alias, still read by some middleware. */
   get finished(): boolean {
     return this.writableFinished;
@@ -84,6 +133,8 @@ export class BunResponse extends Writable {
 
   setHeader(name: string, value: HeaderValue | number): this {
     this.assertHeadersNotSent();
+    assertHeaderName(name);
+    assertHeaderValue(name, value);
     const key = name.toLowerCase();
     this.headerMap.set(key, {
       name,
@@ -117,6 +168,8 @@ export class BunResponse extends Writable {
 
   appendHeader(name: string, value: HeaderValue): this {
     this.assertHeadersNotSent();
+    assertHeaderName(name);
+    assertHeaderValue(name, value);
     const key = name.toLowerCase();
     const existing = this.headerMap.get(key);
     const incoming = Array.isArray(value) ? value : [value];
@@ -138,10 +191,15 @@ export class BunResponse extends Writable {
       headers = statusMessage;
       statusMessage = undefined;
     }
-    this.statusCode = statusCode;
-    if (statusMessage) this.statusMessage = statusMessage;
+    this.statusCode = validStatusCode(statusCode);
+    if (statusMessage) {
+      assertStatusMessage(statusMessage);
+      this.statusMessage = statusMessage;
+    }
     if (headers) for (const [name, value] of Object.entries(headers)) this.setHeader(name, value);
-    this.flushHeaders();
+    this.headWritten = true;
+    // inside a whole-body `end()` the commit waits for `_final`, which knows the Content-Length
+    if (this.mode !== 'buffered') this.flushHeaders();
     return this;
   }
 
@@ -150,28 +208,41 @@ export class BunResponse extends Writable {
     if (this.committed) return;
     this.mode = 'streaming';
     this.req.watchAbort(); // a streaming producer must stop when the client goes away
-    const stream = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        this.controller = controller;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          this.controller = controller;
+        },
+        pull: () => {
+          this.releaseWrite();
+        },
+        cancel: () => {
+          this.controller = null;
+          this.releaseWrite();
+          this.req.markAborted();
+          if (!this.destroyed) this.destroy();
+        },
       },
-      cancel: () => {
-        this.controller = null;
-        this.req.markAborted();
-        if (!this.destroyed) this.destroy();
-      },
-    });
+      { highWaterMark: STREAM_HWM, size: (chunk) => chunk!.byteLength },
+    );
     this.commit(this.isBodyless() ? null : stream);
   }
 
   // ---- Writable internals -----------------------------------------------------
 
   override write(chunk: any, encoding?: any, cb?: any): boolean {
-    if (this.mode === 'idle') this.flushHeaders();
+    if (this.mode === 'idle') {
+      if (this.headWritten) this.flushHeaders();
+      else this._implicitHeader();
+    }
     return super.write(chunk, encoding, cb);
   }
 
   override end(chunk?: any, encoding?: any, cb?: any): this {
-    if (this.mode === 'idle') this.mode = 'buffered';
+    if (this.mode === 'idle') {
+      this.mode = 'buffered';
+      if (!this.headWritten) this.writeHead(this.statusCode); // lets on-headers listeners run before commit
+    }
     return super.end(chunk, encoding, cb);
   }
 
@@ -188,36 +259,82 @@ export class BunResponse extends Writable {
       } catch (error) {
         return callback(error as Error);
       }
+      // A full queue holds the callback, so the Writable fills up and the producer sees `false`
+      if (this.controller.desiredSize! <= 0 && !this.isBodyless()) this.pendingWrite = callback;
+      else callback();
+      return;
     }
     callback();
   }
 
+  private releaseWrite(): void {
+    const callback = this.pendingWrite;
+    this.pendingWrite = null;
+    callback?.();
+  }
+
   override _final(callback: (error?: Error | null) => void): void {
-    if (this.mode === 'streaming') {
+    if (this.mode === 'streaming') this.closeStream();
+    else this.commitBuffered();
+    callback();
+  }
+
+  private closeStream(): void {
+    const controller = this.controller;
+    const close = () => {
       try {
-        this.controller?.close();
+        controller?.close();
       } catch {
         // stream already cancelled by the client
       }
-      this.controller = null;
-    } else {
-      const body =
-        this.fileBody ?? (this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks));
-      this.chunks = [];
-      this.commit(this.isBodyless() ? null : (body as unknown as BodyInit), body);
+    };
+    // Bun sends Content-Length for a stream that ends in the turn it was written, and drops
+    // the Transfer-Encoding the handler asked for
+    if (this.hasHeader('Transfer-Encoding')) setImmediate(close);
+    else close();
+    this.controller = null;
+  }
+
+  private commitBuffered(): void {
+    const body =
+      this.fileBody ?? (this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks));
+    this.chunks = [];
+    this.commit(this.isBodyless() ? null : (this.wireBody(body) as unknown as BodyInit), body);
+  }
+
+  /** Bun answers Range itself for any body it knows is a file; a piped stream it does not. */
+  private wireBody(body: Buffer | BunFile): Buffer | BunFile | ReadableStream<Uint8Array> {
+    if (this.noRanges && !this.isBodyless()) {
+      return this.fileBody!.stream().pipeThrough(new TransformStream());
     }
-    callback();
+    if (this.hasHeader('Transfer-Encoding') && !this.isBodyless() && !this.fileBody) {
+      return chunkedBody(body as Buffer);
+    }
+    return body;
   }
 
   override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
     if (this.controller) {
       try {
-        error ? this.controller.error(error) : this.controller.close();
+        // error() so a client sees an incomplete body, not a clean end, when the response is cut
+        if (this.writableFinished) this.controller.close();
+        else {
+          // a turn later: error() drops a chunk Bun has taken but not yet written to the socket
+          const controller = this.controller;
+          setTimeout(() => {
+            try {
+              controller.error(error ?? new Error('aborted'));
+            } catch {
+              // already closed
+            }
+          }, 0);
+        }
       } catch {
         // already closed
       }
       this.controller = null;
     }
+    this.releaseWrite();
     if (!this.committed) {
       // Client went away before anything was sent; release the pending fetch.
       this.commit(null);
@@ -228,6 +345,20 @@ export class BunResponse extends Writable {
   private commit(body: BodyInit | null, bufferedBody?: Buffer | BunFile): void {
     if (this.committed) return;
     this.committed = true;
+    try {
+      this.resolveResponse(
+        new Response(body, {
+          status: this.statusCode,
+          statusText: this.statusMessage || undefined,
+          headers: this.buildHeaders(bufferedBody),
+        }),
+      );
+    } catch {
+      this.commitFailed(body);
+    }
+  }
+
+  private buildHeaders(bufferedBody?: Buffer | BunFile): Headers {
     const headers = new Headers();
     for (const { name, value } of this.headerMap.values()) {
       if (Array.isArray(value)) for (const v of value) headers.append(name, v);
@@ -237,13 +368,15 @@ export class BunResponse extends Writable {
       const size = 'size' in bufferedBody ? bufferedBody.size : bufferedBody.byteLength;
       headers.set('content-length', String(size));
     }
-    this.resolveResponse(
-      new Response(body, {
-        status: this.statusCode,
-        statusText: this.statusMessage || undefined,
-        headers,
-      }),
-    );
+    return headers;
+  }
+
+  /** Bun's Response rejects statuses outside 200-599 (except 101), which Express would send. */
+  private commitFailed(body: BodyInit | null): void {
+    try {
+      if (body instanceof ReadableStream) void body.cancel().catch(() => {});
+    } catch {}
+    this.resolveResponse(new Response('Internal Server Error', { status: 500 }));
   }
 
   private isBodyless(): boolean {
@@ -261,6 +394,12 @@ export class BunResponse extends Writable {
   // ---- Express surface ----------------------------------------------------------
 
   status(code: number): this {
+    if (!Number.isInteger(code)) throw new TypeError(`Invalid status code: ${String(code)}`);
+    if (code < 100 || code > 999) {
+      throw new RangeError(
+        `Invalid status code: ${code}. Status code must be greater than 99 and less than 1000.`,
+      );
+    }
     this.statusCode = code;
     return this;
   }
@@ -304,6 +443,11 @@ export class BunResponse extends Writable {
   }
 
   vary(field: string): this {
+    if (!field) throw new TypeError('field argument is required');
+    // as vary@1.1.2: every comma-separated item must be a token, empty ones included
+    if (!field.split(',').every((f) => TOKEN.test(f.trim()))) {
+      throw new TypeError('field argument contains an invalid header name');
+    }
     const current = this.getHeader('Vary');
     if (!current) return this.setHeader('Vary', field);
     const list = String(current)
@@ -322,10 +466,21 @@ export class BunResponse extends Writable {
   redirect(statusOrUrl: number | string, maybeUrl?: string): void {
     const status = typeof statusOrUrl === 'number' ? statusOrUrl : 302;
     const url = typeof statusOrUrl === 'number' ? (maybeUrl ?? '/') : statusOrUrl;
-    this.location(url);
+    const address = String(this.location(url).getHeader('Location'));
+    const note = `${statusText(status)}. Redirecting to `;
+    const type = negotiateRedirectType(this.req.headers.accept);
+    this.vary('Accept');
     this.statusCode = status;
-    this.type('txt');
-    this.send(`${statusText(status)}. Redirecting to ${url}`);
+    if (type === 'text/html') {
+      this.type('html');
+      this.send(
+        `<!DOCTYPE html><head><title>${statusText(status)}</title></head>` +
+          `<body><p>${note}${escapeHtml(address)}</p></body>`,
+      );
+    } else if (type) {
+      this.type('txt');
+      this.send(note + address);
+    } else this.end('');
   }
 
   json(body: unknown): this {
@@ -361,42 +516,97 @@ export class BunResponse extends Writable {
   }
 
   /** Zero-copy send of a `Bun.file()`; sets Content-Type/Length from the file. */
-  sendBunFile(file: BunFile): this {
+  sendBunFile(file: BunFile, noRanges = false): this {
     if (!this.hasHeader('Content-Type') && file.type) this.setHeader('Content-Type', file.type);
     if (!this.hasHeader('Content-Length')) this.setHeader('Content-Length', String(file.size));
+    // a middleware that wrapped end/write (express-session, compression) must see the bytes
+    if (Object.hasOwn(this, 'end') || Object.hasOwn(this, 'write')) {
+      if (this.req.method === 'HEAD') this.end();
+      else pipeline(Readable.fromWeb(file.stream() as never), this, () => {});
+      return this;
+    }
     this.fileBody = file;
+    this.noRanges = noRanges;
     this.end();
     return this;
   }
 
-  /** Express `res.sendFile(absolutePath)`; the path must be absolute. */
-  async sendFile(
+  /**
+   * Express `res.sendFile`: ranges, conditional requests and path protection as in `send`.
+   * Errors go to `callback`, or to the request's `next` (a directory falls through as not found).
+   */
+  sendFile(
     path: string,
-    options: { headers?: Record<string, string> } = {},
+    options?: SendFileOptions | ((err?: Error) => void),
     callback?: (err?: Error) => void,
-  ): Promise<void> {
-    try {
-      const file = Bun.file(path);
-      if (!(await file.exists()))
-        throw Object.assign(new Error(`ENOENT: no such file '${path}'`), {
-          status: 404,
-          code: 'ENOENT',
-        });
-      if (options.headers) this.set(options.headers);
-      this.sendBunFile(file);
-      callback?.();
-    } catch (error) {
-      if (callback) callback(error as Error);
-      else throw error;
+  ): void {
+    if (typeof options === 'function') [callback, options] = [options, undefined];
+    const opts = options ?? {};
+    assertSendFilePath(path, opts.root);
+    const next = this.req.next as NextFunction | undefined;
+
+    void (async () => {
+      const resolved = resolveTarget(path, opts);
+      if ('status' in resolved) return this.finishFile(next, callback, fileError(resolved.status));
+      const { target } = resolved;
+      const info = await statTarget(target);
+      if (info instanceof Error) return this.finishFile(next, callback, info);
+      if (info.isDirectory()) return this.finishFile(next, callback, fileError(404, 'EISDIR'));
+      if (opts.headers) this.set(opts.headers);
+      const sent = sendStat(this.req, this, target, info, { ...opts, maxAge: opts.maxAge ?? 0 });
+      this.finishFile(next, callback, sent ? undefined : fileError(416));
+    })().catch((err) => this.failFile(next, err));
+  }
+
+  private failFile(next: NextFunction | undefined, err: unknown): void {
+    if (next) return next(err);
+    if (!this.headersSent) this.status((err as { status?: number }).status ?? 500).end();
+  }
+
+  private finishFile(
+    next: NextFunction | undefined,
+    callback: ((err?: Error) => void) | undefined,
+    err?: FileError,
+  ): void {
+    if (callback) {
+      try {
+        const result = callback(err) as unknown;
+        if (result instanceof Promise) result.catch((e) => this.failFile(next, e));
+      } catch (thrown) {
+        this.failFile(next, thrown);
+      }
+    } else if (err?.code === 'EISDIR' && next) next();
+    else if (err) this.failFile(next, err);
+  }
+
+  /** Express `res.download`: `sendFile` with `Content-Disposition: attachment`. */
+  download(
+    path: string,
+    filename?: string | SendFileOptions | ((err?: Error) => void),
+    options?: SendFileOptions | ((err?: Error) => void),
+    callback?: (err?: Error) => void,
+  ): void {
+    const args = downloadArgs(filename, options, callback);
+    const { name, opts } = args;
+    callback = args.callback;
+    const headers: Record<string, string> = {
+      'Content-Disposition': contentDisposition(name || path),
+    };
+    for (const [key, value] of Object.entries(opts.headers ?? {})) {
+      if (key.toLowerCase() !== 'content-disposition') headers[key] = value;
     }
+    this.sendFile(opts.root ? path : resolvePath(path), { ...opts, headers }, callback);
   }
 
   cookie(name: string, value: string | object, options: CookieOptions = {}): this {
     const val = typeof value === 'object' ? `j:${JSON.stringify(value)}` : String(value);
     const opts = { ...options };
-    if (opts.maxAge !== undefined && opts.expires === undefined) {
-      opts.expires = new Date(Date.now() + opts.maxAge);
-      opts.maxAge = Math.floor(opts.maxAge / 1000);
+    if (opts.maxAge != null && opts.expires === undefined) {
+      const maxAge = opts.maxAge - 0; // Express coerces numeric strings
+      if (!isNaN(maxAge)) {
+        opts.expires = new Date(Date.now() + maxAge);
+        opts.maxAge = Math.floor(maxAge / 1000);
+      }
     }
     return this.appendHeader('Set-Cookie', serializeCookie(name, val, opts));
   }
@@ -429,7 +639,9 @@ export class BunResponse extends Writable {
       },
       (err) => {
         if (callback) return callback(err);
-        this.emit('error', err);
+        const next = this.req.next as NextFunction | undefined;
+        if (next) return next(err);
+        if (!this.headersSent) this.status((err as { status?: number }).status ?? 500).end();
       },
     );
   }
@@ -438,24 +650,201 @@ export class BunResponse extends Writable {
   viewRenderer?: (view: string, options: object) => Promise<string>;
 }
 
+function assertSendFilePath(path: unknown, root: string | undefined): void {
+  if (!path) throw new TypeError('path argument is required to res.sendFile');
+  if (typeof path !== 'string') throw new TypeError('path must be a string to res.sendFile');
+  if (!root && !isAbsolute(path)) {
+    throw new TypeError('path must be absolute or specify root to res.sendFile');
+  }
+}
+
+/** The file to serve and its path segments, or `undefined` when the path climbs out of root. */
+function locate(path: string, root: string | undefined) {
+  if (root) {
+    const relative = normalize('.' + sep + path);
+    if (UP_PATH.test(relative)) return undefined;
+    return { parts: relative.split(sep), target: normalize(join(root, relative)) };
+  }
+  if (UP_PATH.test(path)) return undefined;
+  return { parts: normalize(path).split(sep), target: resolvePath(path) };
+}
+
+/** The status to refuse a hidden path with, or `undefined` when it may be served. */
+function dotfileStatus(parts: string[], dotfiles: string): number | undefined {
+  if (dotfiles === 'allow' || !parts.some((p) => p.length > 1 && p.startsWith('.'))) return;
+  return dotfiles === 'deny' ? 403 : 404;
+}
+
+/** The absolute file to serve, or the HTTP status that refuses the path (400, 403, 404). */
+function resolveTarget(
+  path: string,
+  opts: SendFileOptions,
+): { target: string } | { status: number } {
+  if (path.includes('\0')) return { status: 400 };
+  const found = locate(path, opts.root);
+  if (!found) return { status: 403 };
+  const blocked = dotfileStatus(found.parts, opts.dotfiles ?? 'ignore');
+  return blocked ? { status: blocked } : { target: found.target };
+}
+
+async function statTarget(target: string): Promise<Stats | FileError> {
+  try {
+    return await stat(target);
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    return fileError(NOT_FOUND_CODES.has(code ?? '') ? 404 : 500, code);
+  }
+}
+
+type DoneCallback = (err?: Error) => void;
+
+/** Express `res.download` overloads: `(path[, filename][, options][, callback])`. */
+function downloadArgs(
+  filename: string | SendFileOptions | DoneCallback | undefined,
+  options: SendFileOptions | DoneCallback | undefined,
+  callback: DoneCallback | undefined,
+): { name: string | undefined; opts: SendFileOptions; callback: DoneCallback | undefined } {
+  if (typeof filename === 'function') return { name: undefined, opts: {}, callback: filename };
+  const done = typeof options === 'function' ? options : callback;
+  if (typeof filename === 'object') return { name: undefined, opts: filename, callback: done };
+  const opts = typeof options === 'function' ? {} : (options ?? {});
+  return { name: filename, opts, callback: done };
+}
+
+/** RFC 9110 token, what Node accepts as a header name. */
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+function validStatusCode(original: number): number {
+  const statusCode = original | 0;
+  if (statusCode < 100 || statusCode > 999) {
+    throw Object.assign(new RangeError(`Invalid status code: ${original}`), {
+      code: 'ERR_HTTP_INVALID_STATUS_CODE',
+    });
+  }
+  return statusCode;
+}
+
+function assertStatusMessage(statusMessage: string): void {
+  if (/[^\t\x20-\x7e\x80-\xff]/.test(statusMessage)) {
+    throw Object.assign(
+      new TypeError(`Invalid character in statusMessage: ${JSON.stringify(statusMessage)}`),
+      { code: 'ERR_INVALID_CHAR' },
+    );
+  }
+}
+
+function assertHeaderName(name: string): void {
+  if (!TOKEN.test(name)) {
+    throw Object.assign(new TypeError(`Header name must be a valid HTTP token ["${name}"]`), {
+      code: 'ERR_INVALID_HTTP_TOKEN',
+    });
+  }
+}
+
+/** Node's `res.setHeader` throws for a value with a character outside `\t\x20-\x7e\x80-\xff`. */
+function assertHeaderValue(name: string, value: HeaderValue | number): void {
+  for (const v of Array.isArray(value) ? value : [value]) {
+    if (/[^\t\x20-\x7e\x80-\xff]/.test(String(v))) {
+      throw Object.assign(new TypeError(`Invalid character in header content ["${name}"]`), {
+        code: 'ERR_INVALID_CHAR',
+      });
+    }
+  }
+}
+
 function encodeUrl(url: string): string {
   return url.replace(/[^\x21-\x7E]|[<>"`{}|\\^]/g, (c) => encodeURIComponent(c));
 }
 
-function serializeCookie(name: string, value: string, o: CookieOptions): string {
-  const encode = o.encode ?? encodeURIComponent;
-  let str = `${name}=${encode(value)}`;
-  if (o.maxAge !== undefined) str += `; Max-Age=${Math.floor(o.maxAge)}`;
-  if (o.domain) str += `; Domain=${o.domain}`;
-  str += `; Path=${o.path ?? '/'}`;
-  if (o.expires) str += `; Expires=${o.expires.toUTCString()}`;
-  if (o.httpOnly) str += '; HttpOnly';
-  if (o.secure) str += '; Secure';
-  if (o.partitioned) str += '; Partitioned';
-  if (o.priority) str += `; Priority=${o.priority[0]!.toUpperCase()}${o.priority.slice(1)}`;
+// RFC 6265 grammar, copied from cookie@0.7.2 (what Express uses).
+const cookieNameRegExp = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const cookieValueRegExp = /^("?)[\u0021\u0023-\u002B\u002D-\u003A\u003C-\u005B\u005D-\u007E]*\1$/;
+const domainValueRegExp =
+  /^([.]?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+const pathValueRegExp = /^[\u0020-\u003A\u003D-\u007E]*$/;
+
+function cookieMaxAge(maxAge: number | undefined): string {
+  if (maxAge == null) return '';
+  const floored = Math.floor(maxAge);
+  if (!isFinite(floored)) throw new TypeError('option maxAge is invalid');
+  return `; Max-Age=${floored}`;
+}
+
+function cookieDomain(domain: string | undefined): string {
+  if (!domain) return '';
+  if (!domainValueRegExp.test(domain)) throw new TypeError('option domain is invalid');
+  return `; Domain=${domain}`;
+}
+
+function cookiePath(path: string): string {
+  if (!path) return '';
+  if (!pathValueRegExp.test(path)) throw new TypeError('option path is invalid');
+  return `; Path=${path}`;
+}
+
+function cookieExpires(expires: Date | undefined): string {
+  if (!expires) return '';
+  if (!(expires instanceof Date) || isNaN(expires.valueOf())) {
+    throw new TypeError('option expires is invalid');
+  }
+  return `; Expires=${expires.toUTCString()}`;
+}
+
+function cookieFlags(o: CookieOptions): string {
+  return (
+    (o.httpOnly ? '; HttpOnly' : '') +
+    (o.secure ? '; Secure' : '') +
+    (o.partitioned ? '; Partitioned' : '')
+  );
+}
+
+/** The lower-cased `value` if it is in `allowed`, capitalized; else `option <name> is invalid`. */
+function capitalizedChoice(value: unknown, allowed: readonly string[], option: string): string {
+  const lower = String(value).toLowerCase();
+  if (!allowed.includes(lower)) throw new TypeError(`option ${option} is invalid`);
+  return `${lower[0]!.toUpperCase()}${lower.slice(1)}`;
+}
+
+function cookieChoices(o: CookieOptions): string {
+  let str = '';
+  if (o.priority) {
+    str += `; Priority=${capitalizedChoice(o.priority, ['low', 'medium', 'high'], 'priority')}`;
+  }
   if (o.sameSite) {
-    const v = o.sameSite === true ? 'Strict' : o.sameSite[0]!.toUpperCase() + o.sameSite.slice(1);
-    str += `; SameSite=${v}`;
+    const sameSite = o.sameSite === true ? 'strict' : o.sameSite;
+    str += `; SameSite=${capitalizedChoice(sameSite, ['lax', 'strict', 'none'], 'sameSite')}`;
   }
   return str;
+}
+
+function serializeCookie(name: string, value: string, o: CookieOptions): string {
+  const encode = o.encode ?? encodeURIComponent;
+  if (!cookieNameRegExp.test(name)) throw new TypeError('argument name is invalid');
+  const encoded = encode(value);
+  if (!cookieValueRegExp.test(encoded)) throw new TypeError('argument val is invalid');
+  return (
+    `${name}=${encoded}` +
+    cookieMaxAge(o.maxAge) +
+    cookieDomain(o.domain) +
+    cookiePath(o.path ?? '/') +
+    cookieExpires(o.expires) +
+    cookieFlags(o) +
+    cookieChoices(o)
+  );
+}
+
+/** Bun sends Content-Length for a body it knows whole; one that closes a turn later goes chunked. */
+function chunkedBody(body: Buffer): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+      setImmediate(() => {
+        try {
+          controller.close();
+        } catch {
+          // cancelled by the client
+        }
+      });
+    },
+  });
 }

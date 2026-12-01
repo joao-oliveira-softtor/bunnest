@@ -15,12 +15,12 @@ Requires **Bun ≥ 1.4** (`bun upgrade`) and **NestJS ≥ 12**.
 ### New project
 
 ```bash
-bunx @softtor/create-bunnest my-api --adapter bun
+bunx @softtor/create-bunnest my-api
 cd my-api
 bun dev
 ```
 
-This generates a NestJS 12 project with Zod validation, `bun test`, and no build step. Leave out `--adapter bun` to start on Express instead. All flags are in the [`@softtor/create-bunnest` README](./packages/create).
+This generates a NestJS 12 project with Zod validation, `bun test`, and no build step. Add `--adapter express` to start on Express instead (the generator's default before this release). All flags are in the [`@softtor/create-bunnest` README](./packages/create).
 
 ### Existing NestJS project
 
@@ -77,6 +77,7 @@ More in [Configuration](https://joao-oliveira-softtor.github.io/bunnest/docs/con
 | [`@softtor/create-bunnest`](./packages/create) | `nest new`, but on Bun: `bunx @softtor/create-bunnest my-api` | ready |
 | [`@softtor/bunnest-ws`](./packages/ws) | WebSocket gateways on `Bun.serve({ websocket })`, on the HTTP port | ready |
 | [`@softtor/bunnest-socket.io`](./packages/socket.io) | Socket.IO gateways on `Bun.serve()` through `@socket.io/bun-engine`, on the HTTP port | ready |
+| [`@softtor/bunnest-graphql`](./packages/graphql) | `@nestjs/graphql` drivers for Yoga and Apollo on the adapter | ready |
 
 ## Repo layout
 
@@ -84,6 +85,7 @@ More in [Configuration](https://joao-oliveira-softtor.github.io/bunnest/docs/con
 packages/platform   the adapter and its integration tests against real Nest apps
 packages/ws         WebSocket gateways (@softtor/bunnest-ws)
 packages/socket.io  Socket.IO gateways (@softtor/bunnest-socket.io)
+packages/graphql    GraphQL drivers (@softtor/bunnest-graphql)
 packages/create     the generator (@softtor/create-bunnest); templates/base is the starter it copies
 examples/basic      minimal app: REST + Zod validation + SSE
 bench/              same app on express / fastify / node / bun adapters, one runtime

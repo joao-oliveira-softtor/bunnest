@@ -1,0 +1,89 @@
+{
+  "name": "@softtor/bunnest-graphql",
+  "version": "0.5.0",
+  "description": "GraphQL drivers (Apollo Server and GraphQL Yoga) for @nestjs/graphql on @softtor/bunnest-platform",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./yoga": {
+      "types": "./dist/yoga.d.ts",
+      "bun": "./src/yoga.ts",
+      "default": "./dist/yoga.js"
+    },
+    "./apollo": {
+      "types": "./dist/apollo.d.ts",
+      "bun": "./src/apollo.ts",
+      "default": "./dist/apollo.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "prepublishOnly": "bun run build && bun test"
+  },
+  "keywords": [
+    "nestjs",
+    "bun",
+    "graphql",
+    "apollo",
+    "yoga",
+    "bun.serve"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joao-oliveira-softtor/bunnest.git",
+    "directory": "packages/graphql"
+  },
+  "homepage": "https://joao-oliveira-softtor.github.io/bunnest/",
+  "bugs": "https://github.com/joao-oliveira-softtor/bunnest/issues",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "peerDependencies": {
+    "@softtor/bunnest-platform": "0.5.0",
+    "@nestjs/common": "^12.0.0",
+    "@nestjs/core": "^12.0.0",
+    "@nestjs/graphql": "^14.2.2",
+    "graphql": "^16.11.0",
+    "@nestjs/apollo": "~14.2.2",
+    "@apollo/server": "^5.5.3",
+    "@graphql-yoga/nestjs": "^5.1.1",
+    "graphql-yoga": "^6.1.1"
+  },
+  "peerDependenciesMeta": {
+    "@nestjs/apollo": {
+      "optional": true
+    },
+    "@apollo/server": {
+      "optional": true
+    },
+    "@graphql-yoga/nestjs": {
+      "optional": true
+    },
+    "graphql-yoga": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@apollo/server": "5.5.3",
+    "@graphql-yoga/nestjs": "5.1.1",
+    "@nestjs/apollo": "14.2.2",
+    "@nestjs/common": "12.6.3",
+    "@nestjs/core": "12.6.3",
+    "@nestjs/graphql": "14.2.2",
+    "@softtor/bunnest-platform": "workspace:*",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.15.1",
+    "graphql": "16.13.2",
+    "graphql-yoga": "6.1.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  }
+}

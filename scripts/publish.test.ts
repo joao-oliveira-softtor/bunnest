@@ -17,7 +17,7 @@ const manifest = (tarball: string) =>
 
 describe('pack', () => {
   // Needs dist/: `bun run test` runs after `bun run build`, locally and in CI.
-  test('empacota os quatro pacotes na ordem de publicação, sem workspace:', async () => {
+  test('empacota os cinco pacotes na ordem de publicação, sem workspace:', async () => {
     const out = join(tmp, 'release', 'packed'); // created on demand, parents included
     await pack(out);
     const files = (await readdir(out)).sort();
@@ -25,7 +25,8 @@ describe('pack', () => {
       '00-softtor-bunnest-platform',
       '01-softtor-bunnest-ws',
       '02-softtor-bunnest-socket.io',
-      '03-softtor-create-bunnest',
+      '03-softtor-bunnest-graphql',
+      '04-softtor-create-bunnest',
     ]);
     for (const file of files) {
       expect(await manifest(join(out, file))).not.toContain('workspace:');

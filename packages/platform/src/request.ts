@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import type { Server, SocketAddress } from 'bun';
+import proxyAddr from 'proxy-addr';
 import type { BunResponse } from './response.js';
 import { parseQuery } from './utils.js';
 
@@ -56,7 +57,10 @@ export class BunSocket extends EventEmitter {
 
 export interface BunRequestInit {
   server?: Server<unknown> | null;
-  trustProxy?: boolean;
+  /** `true` trusts every `X-Forwarded-*` header; a function decides per hop (see `proxy-addr`). */
+  trustProxy?: boolean | ((addr: string, hop: number) => boolean);
+  /** Replaces the flat query parser; receives the query string without `?`. */
+  querystringParser?: (str: string) => Record<string, any>;
 }
 
 /**
@@ -84,9 +88,13 @@ export class BunRequest extends Readable {
   readonly httpVersion = '1.1';
   readonly httpVersionMajor = 1;
   readonly httpVersionMinor = 1;
+  /** Set by the router when a route was skipped only because a parameter exceeded `maxParamLength`. */
+  paramTooLong?: boolean;
   aborted = false;
   complete = false;
   res?: BunResponse;
+  /** The application, as far as Express's `req.app` goes: its `locals` (see `setLocal`). */
+  app?: { locals: Record<string, unknown> };
   /** Set by third-party middleware (sessions, uploads). */
   session?: unknown;
   file?: unknown;
@@ -94,11 +102,12 @@ export class BunRequest extends Readable {
   [key: string]: unknown;
 
   private readonly search: string;
-  private readonly trustProxy: boolean;
+  private readonly trustProxy: boolean | ((addr: string, hop: number) => boolean);
+  private readonly querystringParser?: (str: string) => Record<string, any>;
   private readonly server: Server<unknown> | null;
   private streamReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private abortWatched = false;
-  private _query?: Record<string, string | string[]>;
+  private _query?: Record<string, any>;
   private _headers?: Record<string, string>;
   private _socket?: BunSocket;
   private _remote?: SocketAddress | null;
@@ -108,7 +117,8 @@ export class BunRequest extends Readable {
     this.native = native;
     this.method = native.method.toUpperCase();
     this.signal = native.signal;
-    this.trustProxy = init.trustProxy === true;
+    this.trustProxy = init.trustProxy ?? false;
+    this.querystringParser = init.querystringParser;
     this.server = init.server ?? null;
 
     // "scheme://host[:port]/path?query" → split without paying for `new URL()`.
@@ -123,8 +133,10 @@ export class BunRequest extends Readable {
   }
 
   /** Express 5 "simple" query parsing, computed on first access. */
-  get query(): Record<string, string | string[]> {
-    return (this._query ??= parseQuery(this.search));
+  get query(): Record<string, any> {
+    return (this._query ??= this.querystringParser
+      ? this.querystringParser(this.search.slice(1))
+      : parseQuery(this.search));
   }
 
   /** Lower-cased header map, built on first access. */
@@ -140,19 +152,40 @@ export class BunRequest extends Readable {
   }
 
   get ips(): string[] {
-    const forwarded = this.trustProxy ? this.headers['x-forwarded-for'] : undefined;
-    return forwarded ? forwarded.split(',').map((s) => s.trim()) : [];
+    const trust = this.trustProxy;
+    if (typeof trust === 'function')
+      return proxyAddr
+        .all(this as never, trust)
+        .toReversed()
+        .slice(0, -1);
+    const forwarded = trust ? this.headers['x-forwarded-for'] : undefined;
+    return forwarded
+      ? forwarded
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
   }
 
   get ip(): string | undefined {
+    const trust = this.trustProxy;
+    if (typeof trust === 'function') return proxyAddr(this as never, trust);
     return this.ips[0] ?? this.remote?.address;
   }
 
+  /** Whether `X-Forwarded-*` headers count: always with `true`, when the socket peer is trusted with a function. */
+  private get trustsForwarded(): boolean {
+    const trust = this.trustProxy;
+    if (typeof trust !== 'function') return trust;
+    // As Express: the socket address, `undefined` without a socket (adapter.fetch).
+    return trust(this.remote?.address as string, 0);
+  }
+
   get protocol(): 'http' | 'https' {
-    const forwarded = this.trustProxy
-      ? this.headers['x-forwarded-proto']?.split(',')[0]?.trim()
-      : undefined;
-    const proto = forwarded ?? (this.native.url.startsWith('https:') ? 'https' : 'http');
+    const raw = this.trustsForwarded ? this.headers['x-forwarded-proto'] : undefined;
+    const proto =
+      (raw ? raw.split(',')[0]?.trim() : undefined) ??
+      (this.native.url.startsWith('https:') ? 'https' : 'http');
     return proto.toLowerCase() === 'https' ? 'https' : 'http';
   }
 
@@ -161,10 +194,12 @@ export class BunRequest extends Readable {
   }
 
   get host(): string {
-    const forwarded = this.trustProxy
-      ? this.headers['x-forwarded-host']?.split(',')[0]?.trim()
-      : undefined;
-    return forwarded ?? this.headers['host'] ?? hostOf(this.native.url);
+    const raw = this.trustsForwarded ? this.headers['x-forwarded-host'] : undefined;
+    return (
+      (raw ? raw.split(',')[0]?.trim() : undefined) ??
+      this.headers['host'] ??
+      hostOf(this.native.url)
+    );
   }
 
   get hostname(): string {
@@ -272,18 +307,18 @@ function hostOf(url: string): string {
 }
 
 export function stripPort(host: string): string {
-  if (host.startsWith('[')) {
-    const end = host.indexOf(']');
-    return end === -1 ? host : host.slice(1, end);
-  }
-  const idx = host.indexOf(':');
-  return idx === -1 ? host : host.slice(0, idx);
+  const off = host[0] === '[' ? host.indexOf(']') + 1 : 0;
+  const i = host.indexOf(':', off);
+  return i === -1 ? host : host.slice(0, i);
 }
 
 export function hasBody(req: BunRequest): boolean {
-  if (req.headers['transfer-encoding'] !== undefined) return true;
-  const len = req.headers['content-length'];
-  if (len !== undefined) return !Number.isNaN(Number(len)) && Number(len) > 0;
+  // A middleware may have edited the built header map; otherwise skip building it.
+  const built = req['_headers'];
+  if ((built ? built['transfer-encoding'] : req.native.headers.get('transfer-encoding')) != null)
+    return true;
+  const len = built ? built['content-length'] : req.native.headers.get('content-length');
+  if (len != null) return !Number.isNaN(Number(len)); // type-is: Content-Length: 0 is a body
   // In-process requests (adapter.fetch) carry no Content-Length; trust the Web Request.
   return req.native.body !== null;
 }

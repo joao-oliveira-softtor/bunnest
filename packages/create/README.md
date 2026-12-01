@@ -3,11 +3,13 @@
 `nest new`, but for the Bun runtime.
 
 ```bash
-bunx @softtor/create-bunnest my-api                 # Express platform, same shape as nest new
-bunx @softtor/create-bunnest my-api --adapter bun   # native Bun.serve() via @softtor/bunnest-platform
+bunx @softtor/create-bunnest my-api                     # native Bun.serve() via @softtor/bunnest-platform
+bunx @softtor/create-bunnest my-api --adapter express   # Express platform, same shape as nest new
 ```
 
 Also works as `bun create @softtor/bunnest my-api` or `npx @softtor/create-bunnest my-api`.
+
+New projects start on the Bun adapter. Earlier versions of the generator defaulted to Express; to get that project (same shape as `nest new`), pass `--adapter express`.
 
 ## What you get
 
@@ -17,13 +19,13 @@ Also works as `bun create @softtor/bunnest my-api` or `npx @softtor/create-bunne
 - TypeScript 7 for type-checking, oxlint, Prettier
 - `bun run g resource users` proxies to the Nest CLI schematics, and the output type-checks as-is
 
-With `--adapter bun`, `src/main.ts` boots on `BunAdapter` from [`@softtor/bunnest-platform`](https://joao-oliveira-softtor.github.io/bunnest/): no Express, no `node:http`, and the e2e test runs against `Bun.serve()`.
+By default, `src/main.ts` boots on `BunAdapter` from [`@softtor/bunnest-platform`](https://joao-oliveira-softtor.github.io/bunnest/): no Express, no `node:http`, and the e2e test runs against `Bun.serve()`. With `--adapter express` you get the Express project instead.
 
 ## Options
 
 | Flag | Default | |
 |---|---|---|
-| `--adapter <express\|bun>` | prompt, or `express` with `-y` | HTTP platform |
+| `--adapter <bun\|express>` | prompt, or `bun` with `-y` or without a terminal | HTTP platform |
 | `--name <pkg>` | directory name | `package.json` name |
 | `--no-install` | | skip `bun install` |
 | `--no-git` | | skip `git init` |
@@ -32,4 +34,4 @@ With `--adapter bun`, `src/main.ts` boots on `BunAdapter` from [`@softtor/bunnes
 
 ## How it works
 
-`templates/base` is the project as generated. `--adapter bun` copies `templates/bun-adapter` on top (a `main.ts` and an e2e test that use `BunAdapter`) and swaps `@nestjs/platform-express` for `@softtor/bunnest-platform` in `package.json`. Nothing is templated with placeholders, so the base template is a runnable project you can open and edit directly.
+`templates/base` is the project as generated. The `bun` adapter (the default) copies `templates/bun-adapter` on top (a `main.ts` and an e2e test that use `BunAdapter`) and swaps `@nestjs/platform-express` for `@softtor/bunnest-platform` in `package.json`. Nothing is templated with placeholders, so the base template is a runnable project you can open and edit directly.

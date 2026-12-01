@@ -1,6 +1,6 @@
 export { BunAdapter, type BunAdapterOptions } from './adapter.js';
 export { BunRequest, BunSocket } from './request.js';
-export { BunResponse, type CookieOptions } from './response.js';
+export { BunResponse, type CookieOptions, type SendFileOptions } from './response.js';
 export {
   BunHttpServer,
   type BunServeOptions,
@@ -18,3 +18,4 @@ export { serveStatic, type StaticOptions } from './static.js';
 export { type ViewEngine, type ViewEngineOption } from './views.js';
 export { HttpError } from './errors.js';
 export type { NestBunApplication } from './interfaces.js';
+export * from './multer/index.js';

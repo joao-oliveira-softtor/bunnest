@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+
 export const isNil = (v: unknown): v is null | undefined => v === null || v === undefined;
 export const isObject = (v: unknown): v is object => !isNil(v) && typeof v === 'object';
 export const isFunction = (v: unknown): v is Function => typeof v === 'function';
@@ -7,7 +9,7 @@ export const addLeadingSlash = (path?: string): string =>
   path ? (path.charAt(0) !== '/' ? `/${path}` : path) : '';
 
 export const stripEndSlash = (path: string): string =>
-  path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+  path.endsWith('/') ? path.slice(0, -1) : path;
 
 /** Express 5's "simple" query parser: repeated keys become arrays, no nesting. */
 export function parseQuery(search: string): Record<string, string | string[]> {
@@ -15,7 +17,7 @@ export function parseQuery(search: string): Record<string, string | string[]> {
   if (!search || search === '?') return out;
   const params = new URLSearchParams(search);
   for (const [key, value] of params) {
-    const existing = out[key];
+    const existing = Object.hasOwn(out, key) ? out[key] : undefined;
     if (existing === undefined) out[key] = value;
     else if (Array.isArray(existing)) existing.push(value);
     else out[key] = [existing, value];
@@ -76,6 +78,7 @@ export const STATUS_TEXT: Record<number, string> = {
   409: 'Conflict',
   413: 'Payload Too Large',
   415: 'Unsupported Media Type',
+  416: 'Range Not Satisfiable',
   422: 'Unprocessable Entity',
   429: 'Too Many Requests',
   500: 'Internal Server Error',
@@ -90,10 +93,121 @@ export const statusText = (code: number): string => STATUS_TEXT[code] ?? String(
 export function parseBytes(value: number | string | undefined, fallback: number): number {
   if (value === undefined) return fallback;
   if (typeof value === 'number') return value;
-  const m = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i.exec(value.trim());
+  const m = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb|tb|pb)?$/i.exec(value.trim());
   if (!m) throw new TypeError(`Invalid byte size: ${value}`);
   const n = parseFloat(m[1]!);
   const unit = (m[2] ?? 'b').toLowerCase();
-  const mult = unit === 'gb' ? 1024 ** 3 : unit === 'mb' ? 1024 ** 2 : unit === 'kb' ? 1024 : 1;
+  const mult = 1024 ** ['b', 'kb', 'mb', 'gb', 'tb', 'pb'].indexOf(unit);
   return Math.floor(n * mult);
+}
+
+export function escapeHtml(s: string): string {
+  return s.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
+}
+
+const REDIRECT_TYPES = ['text/plain', 'text/html'];
+
+interface AcceptSpec {
+  type: string;
+  subtype: string;
+  params: Record<string, string>;
+  q: number;
+  o: number;
+}
+
+// Transcribed from negotiator (lib/mediaType.js, Copyright 2012 Isaac Z. Schlueter, 2014 Federico
+// Romero, 2014-2015 Douglas Christopher Wilson; MIT) for the two types a redirect note can take.
+// shortcut: entries are split on every comma and an entry that does not parse is skipped, where
+// negotiator reads quoted parameter values whole and throws; upgrade if quoted commas matter.
+function parseAccept(accept: string): AcceptSpec[] {
+  const specs: AcceptSpec[] = [];
+  accept.split(',').forEach((entry, index) => {
+    const [rawRange = '', ...parts] = entry.trim().split(';');
+    const range = rawRange.trim();
+    const slash = range.indexOf('/');
+    if (slash === -1) return;
+    const params: Record<string, string> = {};
+    for (const part of parts) {
+      const eq = part.indexOf('=');
+      if (eq === -1) continue;
+      params[part.slice(0, eq).trim().toLowerCase()] = part
+        .slice(eq + 1)
+        .trim()
+        .replace(/^"(.*)"$/, '$1');
+    }
+    const q = params.q ? parseFloat(params.q) : 1;
+    delete params.q;
+    specs.push({
+      type: range.slice(0, slash),
+      subtype: range.slice(slash + 1),
+      params,
+      q,
+      o: index,
+    });
+  });
+  return specs;
+}
+
+function specify(type: string, spec: AcceptSpec, i: number) {
+  const [t = '', sub = ''] = type.split('/');
+  let s = 0;
+  if (spec.type.toLowerCase() === t) s |= 4;
+  else if (spec.type !== '*') return null;
+  if (spec.subtype.toLowerCase() === sub) s |= 2;
+  else if (spec.subtype !== '*') return null;
+  const keys = Object.keys(spec.params);
+  // the candidates have no parameters, so only a "*" value or an empty one matches
+  if (keys.length > 0) {
+    if (keys.every((k) => spec.params[k] === '*' || (spec.params[k] || '') === '')) s |= 1;
+    else return null;
+  }
+  return { i, o: spec.o, q: spec.q, s };
+}
+
+/**
+ * The type `res.redirect()` answers in for an Accept header: what Express's `res.format()` with
+ * `text` and `html` picks through `accepts`. Undefined when neither is acceptable.
+ */
+export function negotiateRedirectType(accept: string | undefined): string | undefined {
+  const accepts = parseAccept(accept || '*/*');
+  const priorities = REDIRECT_TYPES.map((type, index) => bestSpec(type, index, accepts));
+  const best = priorities
+    .filter((p) => p.q > 0)
+    .sort((a, b) => b.q - a.q || b.s - a.s || a.o - b.o || a.i - b.i)[0];
+  return best && REDIRECT_TYPES[best.i];
+}
+
+/** The highest-priority `accepts` spec for one type, or the unacceptable default (q 0). */
+function bestSpec(type: string, index: number, accepts: ReturnType<typeof parseAccept>) {
+  let priority = { i: index, o: -1, q: 0, s: 0 };
+  for (const a of accepts) {
+    const spec = specify(type, a, index);
+    if (spec && (priority.s - spec.s || priority.q - spec.q || priority.o - spec.o) < 0) {
+      priority = spec;
+    }
+  }
+  return priority;
+}
+
+/** Loads an optional package; a missing one fails with `message`, any other error is rethrown. */
+export function loadOptional(pkg: string, message: string, load: (id: string) => any): any {
+  try {
+    return load(pkg);
+  } catch (error: any) {
+    if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
+      throw new Error(message, { cause: error });
+    }
+    throw error;
+  }
+}
+
+/** Loads the optional `qs` package; a missing one fails with the install command. */
+export function loadQs(
+  feature: string,
+  load: (id: string) => any = createRequire(import.meta.url),
+): any {
+  return loadOptional('qs', `${feature} needs the "qs" package: bun add qs`, load);
 }

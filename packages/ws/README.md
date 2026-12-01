@@ -31,13 +31,14 @@ export class EventsGateway {
 
 ## Behavior
 
-- Messages are `{ "event": "...", "data": ... }` JSON frames, like `@nestjs/platform-ws`. A handler's return value (a `WsResponse`, a Promise or an Observable) is sent back as JSON. Invalid JSON and unknown events are ignored. Pass `messageParser` to read another format.
+- Messages are `{ "event": "...", "data": ... }` JSON frames, like `@nestjs/platform-ws`. A handler's return value (a `WsResponse`, a Promise or an Observable) is sent back as JSON. Invalid JSON and unknown events are ignored. Pass `messageParser` to read another format, or call `adapter.setMessageParser(parser)` later like `WsAdapter`.
 - Each gateway has a `path` (default `/`). An upgrade on a path without a gateway is answered by Nest's router, usually with a 404.
 - The client a gateway receives is Bun's `ServerWebSocket`: `send`, `close`, `subscribe`, `publish`. `handleConnection(client, request)` gets the upgrade `Request` (headers, URL) as its second argument.
 - `@WebSocketServer()` injects a `BunWsServer` with `path`, `clients` and `publish(topic, data)`, which needs a listening server.
 - Rooms use Bun's pub/sub: `client.subscribe(topic)` and `server.publish(topic, data)`. **Topics are global to the `Bun.serve` instance**: two gateways that use the same topic name reach each other's clients, so prefix topics (for example with the gateway path). `client.publish()` does not deliver to the sender.
 - `app.close()` closes every socket with code 1001 before the HTTP server stops.
 - Bun's WebSocket settings go in `new BunWsAdapter(app, { websocket: { maxPayloadLength, idleTimeout, backpressureLimit, closeOnBackpressureLimit, sendPings, perMessageDeflate } })`. Defaults: 16 MiB per message, 120 s idle with pings on.
+- `verifyClient` throws at startup: it would receive a web `Request` instead of Node's `IncomingMessage`, so migrated code would change meaning silently. Check the upgrade request in `handleConnection(client, request)` and close the client instead. The other options of the `ws` package stay ignored; use `websocket` of the adapter.
 
 Not supported: gateways on their own port (`@WebSocketGateway(4000)` throws, everything shares the HTTP port), namespaces (use Socket.IO), acknowledgements (`@Ack()` is Socket.IO only), and backpressure handling beyond Bun's `backpressureLimit`. For Socket.IO on the same port, use [`@softtor/bunnest-socket.io`](https://www.npmjs.com/package/@softtor/bunnest-socket.io).
 

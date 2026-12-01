@@ -44,31 +44,64 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | Feature | Status |
 |---|---|
 | Routing, params, wildcards, `@All`, HEAD → GET fallback | ✅ |
+| Route conflict detection (`routeConflictPolicy`: `duplicate` / `shadow` as `warn` or `error`) and the `specificity` route resolution strategy | ✅ |
+| HTTP `QUERY` method (`@QueryMethod()`) with params, query, body, guards, interceptors, pipes and filters | ✅ |
 | `@Body` / `@Query` / `@Param` / `@Headers` / `@Ip` / `@Req` / `@Res` / `@Next` | ✅ |
 | JSON + urlencoded parsing, `rawBody`, `bodyParser: false`, `useBodyParser('text' \| 'raw')`, 413 limits | ✅ |
+| Body charsets like body-parser 2: `utf-*` JSON, iso-8859-1 and utf-16 text, 415 for the rest, urlencoded `defaultCharset`, `charsetSentinel`, `interpretNumericEntities`, `parameterLimit`, limits up to `tb`/`pb` | ✅ |
+| `useBodyParser('urlencoded', { extended: true })` nests with `qs` like body-parser (default is flat; needs `qs`) | ✅ |
 | Exception filters, 404 / 500 shapes identical to Express | ✅ |
-| Nest middleware (`MiddlewareConsumer`, `forRoutes`, `exclude`, method-scoped), `app.use()`, `next(err)` | ✅ |
+| Errors from middleware (`next(err)`, throw, rejection, http-errors-style, `{ statusCode, message }`) reach filters; 4xx http-errors become `HttpException` with the original error as `cause`, like Express 5 | ✅ |
+| Handler returning an `Error` with status >= 400 is sent as `{ statusCode, message }` | ✅ |
+| Nest middleware (`MiddlewareConsumer`, `forRoutes`, `exclude`, method-scoped), `app.use()` (also with an array of paths), `next(err)` | ✅ |
 | Global prefix with `exclude`; URI / header / media-type / custom versioning | ✅ |
-| CORS (`app.enableCors`) | ✅ |
+| CORS (`app.enableCors`), with headers on middleware errors and ended responses, preflight before middleware, dynamic options delegate | ✅ |
 | `@Redirect`, `@Header`, `@HttpCode`, `res.cookie()` / `clearCookie()`, `setCookie` | ✅ |
-| Server-Sent Events with disconnect detection | ✅ |
+| `res.redirect()` / `@Redirect` answer plain text or HTML by `Accept` with `Vary: Accept`, and an empty body with no `Content-Type` when neither is acceptable, as Express' `res.format` | ✅ |
+| `@Cookies()` / `@SignedCookies()` with `cookies: { secret }` (rotated secrets), `setCookie()` / `clearCookie()` | ✅ |
+| Server-Sent Events with disconnect detection, and `Observable` responses, as in the official Nest suite | ✅ |
 | `StreamableFile`, manual `res.write()` streaming | ✅ |
-| Static assets with ETag / Last-Modified / 304 | ✅ |
+| Static assets with ETag / Last-Modified / 304, byte ranges (206 / 416), `extensions` | ✅ |
+| `res.sendFile()` / `res.download()` with `root`, ranges, ETag / 304, 404, directory fall-through and callback | ✅ |
+| `StreamableFile` edge cases: `HEAD`, 204/304, client disconnect, mid-stream failure | ✅ |
+| Handler returning a `Response`, `ReadableStream`, async iterable or `Readable` | ✅ |
+| A header value Node rejects (for example `'€'`) answers 500 | ✅ |
+| Backpressure: a streamed response stops pulling its source while the client does not read | ✅ |
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
-| `httpsOptions`, `forceCloseConnections`, `return503OnClosing`, graceful shutdown | ✅ |
+| `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)` (the engine reads the directory from `settings.views`), `app.enable()` / `app.disable()` | ✅ |
+| A view falls back to `<view>/index.<ext>`, also when named with its extension | ✅ |
+| `req.app.locals`, and `setOnRequestHook()` / `setOnResponseHook()` with Express semantics | ✅ |
+| `httpsOptions` (Bun TLS options only, see [Differences](https://joao-oliveira-softtor.github.io/bunnest/docs/differences-from-express/)), `forceCloseConnections`, `return503OnClosing`, graceful shutdown (503 also for a request queued on a keep-alive connection) | ✅ |
+| HTTP/2 via `serve: { http2: true }` (Bun's experimental option: cleartext prior knowledge and TLS ALPN; HTTP/1.1 still served on the same port; tested on Bun 1.4.5) | ⚠️ experimental |
 | Unix socket listen | ✅ |
+| App type inferred: `NestFactory.create(AppModule, new BunAdapter())` returns `NestBunApplication` | ✅ |
+| `app.getUrl()` (loopback without a host, `0.0.0.0` → `127.0.0.1`, `https://`) and `listen()` rejecting `EADDRINUSE` / `EADDRNOTAVAIL` / `ERR_SOCKET_BAD_PORT` | ✅ |
 | Security hooks (`useSecurityHeaders`, `enableCsrfProtection`) | ✅ via `AbstractHttpAdapter` |
 | `trustProxy` (`req.ip`, `req.ips`, `req.protocol`, `req.host` via `X-Forwarded-*`) | ✅ |
-| WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
+| `req.hostname` with IPv6 hosts (`[::1]:3000` → `[::1]`) | ✅ |
+| `trustProxy` as a hop count, list, CIDR or `(addr, hop) => boolean` (`1`, `'loopback'`, `['10.0.0.0/8']`), as Express' `trust proxy` | ✅ |
+| `maxParamLength` (longer route parameters do not match; `414` if nothing else serves the request) | ✅ |
+| `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
+| `app.set('trust proxy', value)`, `enable` / `disable`, as the `trustProxy` option | ✅ |
+| `app.set('query parser', 'simple' \| 'extended' \| false \| fn)` (`'extended'` needs `qs`) | ✅ |
+| `app.set('strict routing', true)` and `app.set('case sensitive routing', true)`, before routes are registered | ✅ |
+| `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
+| `@Controller({ host })` with `@HostParam()` (port ignored, as in Express) | ✅ |
+| `HttpAdapterHost` (`getType()` is `'bun'`; raw routes on `httpAdapter`) | ✅ |
+| Hybrid apps: `connectMicroservice()` (TCP transport) next to HTTP | ✅ |
+| Request-scoped and `durable` providers (`ContextIdFactory` strategies) | ✅ |
+| `LazyModuleLoader` | ✅ |
+| `enableShutdownHooks()`: a signal runs `onApplicationShutdown(signal)` and closes the server | ✅ |
+| WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser` and `setMessageParser()`; `verifyClient` refused at startup) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
-| Multipart via the `@UploadedFile()` decorator | ⏳ planned |
+| Multipart via `@UploadedFile()` and `FileInterceptor` & co. (install `multer`) | ✅ |
 | Multipart via `req.native.formData()` (Web `Request`, limit via `serve.maxRequestBodySize`) | ✅ |
 
 ### Ecosystem packages
 
 | Package | Status |
 |---|---|
-| `@nestjs/testing` | ✅ `createNestApplication(new BunAdapter())` |
+| `@nestjs/testing` | ✅ `createNestApplication(new BunAdapter())`, `overrideProvider()` |
 | `@nestjs/swagger` | ✅ UI, JSON, YAML and assets |
 | `@nestjs/throttler` | ✅ `ThrottlerGuard`, `X-RateLimit-*` / `Retry-After` headers, `@SkipThrottle()` |
 | `@nestjs/terminus` | ✅ `@HealthCheck()`: 200 when up, 503 with details when down |
@@ -76,17 +109,25 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `helmet` | ✅ `app.use(helmet())` |
 | `cookie-parser` | ✅ `app.use(cookieParser(secret))`, `req.cookies` / `req.signedCookies` |
 | `cors` | ✅ used internally |
-| `@nestjs/serve-static` | ⚠️ untested; use `useStaticAssets` |
+| `@nestjs/cache-manager` | ✅ `CacheInterceptor`: GET cached, POST not |
+| `@nestjs/microservices` | ✅ TCP transport in a hybrid app (other transports untested) |
+| `compression` | ✅ `app.use(compression())`: gzip over the threshold, streamed `res.write()` bodies |
+| `express-session` | ✅ cookie session: login, restore, destroy |
+| `response-time` (and other `on-headers` middleware) | ✅ `X-Response-Time` on whole and streamed responses |
+| `@nestjs/graphql` | ✅ `BunYogaDriver` and `BunApolloDriver` from `@softtor/bunnest-graphql` ([GraphQL](https://joao-oliveira-softtor.github.io/bunnest/docs/graphql/)); no `graphql-ws`, no Apollo subscriptions. Mercurius ❌ (Fastify plugin) |
+| `@nestjs/serve-static` | ⚠️ works, SPA fallback included, but the module loads `express` (`express.static`) for this adapter, so `express` must be installed; without it, use `useStaticAssets` |
 | `@nestjs/platform-socket.io`, `@nestjs/platform-ws` | ❌ attach to a Node server (the adapter logs a warning when one does); use `BunWsAdapter` from `@softtor/bunnest-ws` and `BunIoAdapter` from `@softtor/bunnest-socket.io` instead |
 | `supertest` | ❌ use `adapter.fetch()` |
-| `multer` / `@nestjs/platform-express` interceptors | ❌ Express-only |
+| `multer` / `@nestjs/platform-express` interceptors | ✅ same interceptors from `@softtor/bunnest-platform` |
 | Arbitrary Express middleware | ⚠️ see [Differences from Express](https://joao-oliveira-softtor.github.io/bunnest/docs/differences-from-express/) |
 
 ## Options
 
 ```ts
 new BunAdapter({
-  trustProxy: true,          // honor X-Forwarded-For / -Proto / -Host
+  trustProxy: true,          // honor X-Forwarded-For / -Proto / -Host; or a hop count, 'loopback', a CIDR list, a function
+  maxParamLength: 100,       // longer route params don't match (414); default: no limit
+  querystringParser: (s) => qs.parse(s), // default: flat, like Express 5
   bodyLimit: '1mb',          // default 100kb, same as Express
   serve: {                   // forwarded to Bun.serve()
     idleTimeout: 120,        // seconds, max 255
@@ -110,7 +151,8 @@ expect(res.status).toBe(200);
 
 ## Differences from Express you may notice
 
-- Query strings use Express 5's simple parser: repeated keys become arrays, no `a[b]=c` nesting.
+- Query strings use Express 5's simple parser: repeated keys become arrays, no `a[b]=c` nesting. `app.set('query parser', 'extended')` enables nesting (needs `qs`).
+- Urlencoded bodies are flat: `a[b]=1` stays a literal key. `app.useBodyParser('urlencoded', { extended: true })` nests it like Express (needs `qs`).
 - Route registration order matters (first match wins), exactly as in Express. Declare `:id` routes after static siblings.
 - `Buffer` return values are sent as `application/octet-stream` bytes rather than JSON-encoded.
 - `Content-Type` strings get `charset=utf-8` when set through Nest or `res.set()`, but not through Node-level `res.setHeader()`, matching Express.

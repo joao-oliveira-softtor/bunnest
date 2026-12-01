@@ -11,8 +11,8 @@ ${pc.dim('Usage')}
   bunx @softtor/create-bunnest [dir] [options]
 
 ${pc.dim('Options')}
-  --adapter <express|bun>   HTTP platform. ${pc.dim('express')} matches nest new (default);
-                            ${pc.dim('bun')} runs on Bun.serve() via @softtor/bunnest-platform
+  --adapter <bun|express>   HTTP platform. ${pc.dim('bun')} runs on Bun.serve() via @softtor/bunnest-platform
+                            (default); ${pc.dim('express')} matches nest new
   --name <pkg>              package.json name (defaults to the directory name)
   --no-install              skip bun install
   --no-git                  skip git init
@@ -64,23 +64,23 @@ async function main(): Promise<void> {
   }
   if (!adapter) {
     if (!interactive) {
-      adapter = 'express';
+      adapter = 'bun';
     } else {
       const answer = await p.select<Adapter>({
         message: 'HTTP platform',
         options: [
           {
-            value: 'express',
-            label: 'Express',
-            hint: 'same as nest new; runs on Bun through node:http',
-          },
-          {
             value: 'bun',
             label: 'Bun.serve (native)',
             hint: '@softtor/bunnest-platform; fastest, no Express',
           },
+          {
+            value: 'express',
+            label: 'Express',
+            hint: 'same as nest new; runs on Bun through node:http',
+          },
         ],
-        initialValue: 'express',
+        initialValue: 'bun',
       });
       if (p.isCancel(answer)) return cancel();
       adapter = answer;

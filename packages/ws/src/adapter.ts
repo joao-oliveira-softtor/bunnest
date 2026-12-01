@@ -84,7 +84,7 @@ export class BunWsServer {
 export class BunWsAdapter extends AbstractWsAdapter<any, any> {
   private readonly logger = new Logger(BunWsAdapter.name);
   private readonly http: unknown;
-  private readonly messageParser: MessageParser;
+  private messageParser: MessageParser;
   private readonly servers = new Map<string, BunWsServer>();
   private hooked = false;
 
@@ -100,10 +100,25 @@ export class BunWsAdapter extends AbstractWsAdapter<any, any> {
     this.messageParser = options.messageParser ?? defaultMessageParser;
   }
 
-  create(port: number, options: { path?: string; namespace?: string } = {}): BunWsServer {
+  /** Replaces the parser for the messages that follow, like `WsAdapter.setMessageParser`. */
+  setMessageParser(parser: MessageParser): void {
+    this.messageParser = parser;
+  }
+
+  create(
+    port: number,
+    options: { path?: string; namespace?: string; verifyClient?: unknown } = {},
+  ): BunWsServer {
     if (options.namespace) {
       const error = new Error(
         '"BunWsAdapter" does not support namespaces. If you need namespaces in your project, consider using the "@nestjs/platform-socket.io" package instead.',
+      );
+      this.logger.error(error);
+      throw error;
+    }
+    if (options.verifyClient !== undefined) {
+      const error = new Error(
+        'BunWsAdapter does not support "verifyClient": it would receive a web Request instead of an IncomingMessage. Check the upgrade request in handleConnection(client, request) and close the client instead',
       );
       this.logger.error(error);
       throw error;

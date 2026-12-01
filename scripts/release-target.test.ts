@@ -124,7 +124,7 @@ describe('publishOrder', () => {
     ]);
   });
   test('recusa pacote público sem lugar na ordem, antes de publicar qualquer um', () => {
-    expect(() => publishOrder(['platform', 'graphql'])).toThrow('graphql');
+    expect(() => publishOrder(['platform', 'nonexistent'])).toThrow('nonexistent');
   });
   test('tem lugar para cada pacote público de packages/', () => {
     const root = join(import.meta.dirname, '..', 'packages');
