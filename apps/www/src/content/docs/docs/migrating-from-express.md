@@ -60,7 +60,7 @@ Middleware that mounts Express sub-routers, rewrites `req.url`, or reaches into 
 | `express.static` | `app.useStaticAssets(dir, options)` |
 | `express.json()` / `urlencoded()` | registered by default; `app.useBodyParser('text')` for more |
 | `cookie-parser` | read `req.headers.cookie`, or use Bun's `Bun.CookieMap` |
-| `multer` | multipart is on the [roadmap](../roadmap/); use `req.native.formData()` meanwhile |
+| `multer` | import `FileInterceptor` & co. from `@softtor/bunnest-platform` and `bun add multer`; see [File upload](../file-upload/) |
 | `helmet` | Nest 12's `app.useSecurityHeaders()` |
 
 ## 5. Tests

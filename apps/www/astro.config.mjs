@@ -67,6 +67,7 @@ export default defineConfig({
             { label: 'WebSockets', slug: 'docs/websockets' },
             { label: 'Static files and views', slug: 'docs/static-files-and-views' },
             { label: 'Body parsing', slug: 'docs/body-parsing' },
+            { label: 'File upload', slug: 'docs/file-upload' },
           ],
         },
         {

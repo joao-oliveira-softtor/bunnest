@@ -41,6 +41,8 @@ app.useBodyParser('json', { limit: '10mb', type: 'application/vnd.custom+json' }
 
 Parsers run in registration order and each one only handles requests whose `Content-Type` matches its `type`.
 
+For `multipart/form-data` with `@UploadedFile()` and friends, see [File upload](../file-upload/).
+
 ## Turning parsing off
 
 ```ts

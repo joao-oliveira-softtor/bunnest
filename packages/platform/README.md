@@ -68,7 +68,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
-| Multipart via the `@UploadedFile()` decorator | ⏳ planned |
+| Multipart via `@UploadedFile()` and `FileInterceptor` & co. (install `multer`) | ✅ |
 | Multipart via `req.native.formData()` (Web `Request`, limit via `serve.maxRequestBodySize`) | ✅ |
 
 ### Ecosystem packages
@@ -86,7 +86,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `@nestjs/serve-static` | ⚠️ untested; use `useStaticAssets` |
 | `@nestjs/platform-socket.io`, `@nestjs/platform-ws` | ❌ attach to a Node server (the adapter logs a warning when one does); use `BunWsAdapter` from `@softtor/bunnest-ws` and `BunIoAdapter` from `@softtor/bunnest-socket.io` instead |
 | `supertest` | ❌ use `adapter.fetch()` |
-| `multer` / `@nestjs/platform-express` interceptors | ❌ Express-only |
+| `multer` / `@nestjs/platform-express` interceptors | ✅ same interceptors from `@softtor/bunnest-platform` |
 | Arbitrary Express middleware | ⚠️ see [Differences from Express](https://joao-oliveira-softtor.github.io/bunnest/docs/differences-from-express/) |
 
 ## Options
