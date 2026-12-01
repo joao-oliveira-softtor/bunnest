@@ -9,4 +9,4 @@ import { BunYogaDriver } from '@softtor/bunnest-graphql/yoga';
 GraphQLModule.forRoot<YogaDriverConfig>({ driver: BunYogaDriver, autoSchemaFile: true });
 ```
 
-Install the packages of the driver you use (`@graphql-yoga/nestjs` and `graphql-yoga`, or `@nestjs/apollo` and `@apollo/server`) next to `@nestjs/graphql` and `graphql`.
+Install `@softtor/bunnest-graphql@next` and the packages of the driver you use (`@graphql-yoga/nestjs` and `graphql-yoga`, or `@nestjs/apollo` and `@apollo/server`) next to `@nestjs/graphql` and `graphql`. 1.0 is in release candidate: until 1.0.0 is out, use the `next` tag (without it you get an older release candidate that does not match `@softtor/bunnest-platform@next`).
