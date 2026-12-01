@@ -5,6 +5,8 @@ import {
   Logger,
   RequestMethod,
   StreamableFile,
+  type CorsOptions,
+  type CorsOptionsDelegate,
   type NestApplicationOptions,
   type VersioningOptions,
 } from '@nestjs/common';
@@ -477,7 +479,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     return this;
   }
 
-  override enableCors(options?: Parameters<typeof cors>[0]): void {
+  override enableCors(options?: CorsOptions | CorsOptionsDelegate<any>): void {
     this.router.use(cors(options as never) as unknown as RequestHandler);
   }
 
