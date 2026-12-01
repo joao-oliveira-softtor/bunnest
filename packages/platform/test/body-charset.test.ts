@@ -218,6 +218,150 @@ describe('body charsets', () => {
       });
     });
 
+    it('keeps a pair without "=" as a key with an empty value (iso-8859-1)', async () => {
+      t = await useParser('urlencoded', { defaultCharset: 'iso-8859-1' });
+      expect(await text(form, 'flag&a=1')).toBe('{"flag":"","a":"1"}');
+    });
+
+    it('keeps every pair when charsetSentinel finds no "utf8" pair', async () => {
+      t = await useParser('urlencoded', { charsetSentinel: true });
+      expect(await text(form, 'a=1&b=2')).toBe('{"a":"1","b":"2"}');
+    });
+
+    it('accepts a parameterLimit of 1 and answers 413 above it', async () => {
+      expect(() => createBodyParser('urlencoded', { parameterLimit: 1 })).not.toThrow();
+      t = await useParser('urlencoded', { parameterLimit: 1 });
+      expect((await post(form, 'a=1')).status).toBe(201);
+      expect((await post(form, 'a=1&b=2')).status).toBe(413);
+    });
+
+    it('extended mode reads a utf-8 body as utf-8', async () => {
+      t = await useParser('urlencoded', { extended: true });
+      expect(await text(form, 'a[b]=café')).toBe('{"a":{"b":"café"}}');
+    });
+  });
+
+  describe('option defaults and edges', () => {
+    it('does not parse anything when type is the empty string', async () => {
+      t = await useParser('json', { type: '' });
+      expect(await text('application/json', '{"a":1}')).toBe('null');
+    });
+
+    it('accepts a top-level scalar with strict: false', async () => {
+      t = await useParser('json', { strict: false });
+      expect(await text('application/json', '123')).toBe('123');
+    });
+
+    it('does not fall back to utf-8 for an empty defaultCharset', async () => {
+      t = await useParser('text', { defaultCharset: '' });
+      expect((await post('text/plain', 'abc')).status).toBe(415);
+    });
+
+    it('quotes the first 20 characters of a rejected strict JSON body', async () => {
+      t = await useParser('json');
+      const res = await post('application/json', 'xyz'.repeat(10));
+      expect(res.status).toBe(400);
+      expect((await res.json()).message).toContain(`"${'xyz'.repeat(10).slice(0, 20)}"`);
+    });
+  });
+
+  describe('utf-16 without a charset hint', () => {
+    const boot = async () => {
+      t = await useParser('text');
+    };
+    const utf16 = async (bytes: number[]) =>
+      text('text/plain; charset=utf-16', Uint8Array.from(bytes));
+
+    it.each([
+      ['a little-endian byte order mark', [0xff, 0xfe, 0x00, 0x61], '愀'],
+      ['a big-endian byte order mark', [0xfe, 0xff, 0x61, 0x00], '愀'],
+      ['a first byte of ff that is no mark, read as big-endian', [0xff, 0x41, 0x00, 0x42], 'ａB'],
+      [
+        'a second byte of ff that is no mark, read as little-endian',
+        [0x41, 0xff, 0x42, 0x00],
+        'ａB',
+      ],
+      ['no zero byte at all, a tie read as little-endian', [0x41, 0x42, 0x43, 0x44], '䉁䑃'],
+      ['an odd length ending in zero, read as little-endian', [0x41, 0x42, 0x00], '䉁�'],
+      [
+        'more little-endian-looking pairs only by the last one',
+        [0x41, 0x42, 0x43, 0x44, 0x45, 0x00],
+        '䉁䑃E',
+      ],
+      ['zero pairs ahead of one big-endian pair', [0, 0, 0, 0, 0, 0x41], '\0\0A'],
+      [
+        'a mix where the zero before the pair decides, read as big-endian',
+        [0x41, 0x00, 0x00, 0x61, 0x00, 0x62],
+        '䄀ab',
+      ],
+    ])('detects the order from %s', async (_name, bytes, expected) => {
+      await boot();
+      expect(await utf16(bytes)).toBe(expected);
+    });
+  });
+
+  describe('chunked bodies', () => {
+    const chunked = (...parts: string[]) =>
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const part of parts) controller.enqueue(new TextEncoder().encode(part));
+          controller.close();
+        },
+      });
+    const send = (contentType: string, body: ReadableStream<Uint8Array>) =>
+      t.fetch('/echo', {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body,
+        duplex: 'half',
+      } as RequestInit);
+
+    it('joins several chunks, byte for byte', async () => {
+      t = await useParser('text');
+      expect(await (await send('text/plain', chunked('ab', 'cd', 'ef'))).text()).toBe('abcdef');
+    });
+
+    it('reads a single chunk', async () => {
+      t = await useParser('text');
+      expect(await (await send('text/plain', chunked('abc'))).text()).toBe('abc');
+    });
+
+    it('reads a stream with no chunk as an empty body', async () => {
+      t = await useParser('text');
+      expect(await (await send('text/plain', chunked())).text()).toBe('');
+    });
+
+    it('accepts a chunked body of exactly the limit and refuses one byte more', async () => {
+      t = await useParser('text', { limit: 4 });
+      expect(await (await send('text/plain', chunked('ab', 'cd'))).text()).toBe('abcd');
+      expect((await send('text/plain', chunked('ab', 'cde'))).status).toBe(413);
+    });
+
+    it('accepts a declared body of exactly the limit and refuses one byte more', async () => {
+      t = await useParser('text', { limit: 4 });
+      expect(await text('text/plain', 'abcd')).toBe('abcd');
+      expect((await post('text/plain', 'abcde')).status).toBe(413);
+    });
+
+    it('stops reading a chunked body as soon as it is over the limit', async () => {
+      t = await useParser('text', { limit: 4 });
+      let sent = 0;
+      const endless = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          sent++;
+          controller.enqueue(new TextEncoder().encode('xxxxxxxx'));
+        },
+        cancel() {
+          sent = -1;
+        },
+      });
+      const res = await send('text/plain', endless);
+      expect(res.status).toBe(413);
+      expect(sent).toBe(-1);
+    });
+  });
+
+  describe('urlencoded option validation', () => {
     it('should reject a defaultCharset other than utf-8 or iso-8859-1', async () => {
       t = await bootstrap(BodyParsersModule); // only so that afterEach has an app to close
       expect(() => createBodyParser('urlencoded', { defaultCharset: 'utf-16' })).toThrow(
