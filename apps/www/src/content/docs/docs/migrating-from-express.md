@@ -80,7 +80,7 @@ See [File upload](../file-upload/).
 
 ## 6. Express settings with `app.set`
 
-`trust proxy`, `query parser`, `strict routing` and `case sensitive routing` work, plus `views` and `view engine`; any other key logs a warning and does nothing. `'extended'` needs `qs` (`bun add qs`), and without it the app fails at startup with `app.set('query parser', 'extended') needs the "qs" package: bun add qs`. The two routing settings only take effect before the first route is registered, so set them before `app.listen()`.
+`trust proxy`, `query parser`, `strict routing` and `case sensitive routing` work, plus `views` and `view engine`; `x-powered-by` is accepted silently, and any other key logs a warning and does nothing. `'extended'` needs `qs` (`bun add qs`), and without it the app fails at startup with `app.set('query parser', 'extended') needs the "qs" package: bun add qs`. The two routing settings only take effect before the first route is registered, so set them before `app.listen()`.
 
 ```ts
 app.set('trust proxy', 1);
