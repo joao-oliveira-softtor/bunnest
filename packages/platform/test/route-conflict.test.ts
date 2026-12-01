@@ -4,11 +4,14 @@ import {
   Get,
   Module,
   Param,
+  Version,
+  VersioningType,
   type NestApplicationOptions,
   type RouteConflictPolicyLevel,
   type Type,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { RouteConflictException } from '@nestjs/core/errors/exceptions/route-conflict.exception.js';
 import { BunAdapter, type NestBunApplication } from '../src/index.js';
 
 // Fixtures ported from nestjs/nest v12.6.3 integration/route-conflict/src.
@@ -53,6 +56,59 @@ class DuplicateBController {
 }
 @Module({ controllers: [DuplicateAController, DuplicateBController] })
 class DuplicateModule {}
+
+@Controller('accounts')
+class AccountsController {
+  @Get(':id')
+  byId(@Param('id') id: string) {
+    return { handler: 'byId', id };
+  }
+  @Get(':username')
+  byUsername(@Param('username') username: string) {
+    return { handler: 'byUsername', username };
+  }
+}
+@Module({ controllers: [AccountsController] })
+class SameShapeModule {}
+
+@Controller({ host: ['a.example.com', 'a.example.com'] })
+class RepeatedHostController {
+  @Get('users/me')
+  me() {
+    return { from: 'repeated' };
+  }
+}
+@Controller({ host: ['a.example.com', 'b.example.com'] })
+class TwoHostsController {
+  @Get('users/me')
+  me() {
+    return { from: 'two-hosts' };
+  }
+}
+@Module({ controllers: [RepeatedHostController, TwoHostsController] })
+class HostListModule {}
+
+@Controller({ path: 'users', version: '1' })
+class UsersMeController {
+  @Get('me')
+  me() {
+    return { handler: 'me' };
+  }
+}
+@Controller({ path: 'users' })
+class UsersWildcardController {
+  @Get('profile')
+  profile() {
+    return { handler: 'profile' };
+  }
+  @Version('1')
+  @Get('*')
+  catchAll() {
+    return { handler: 'catchAll' };
+  }
+}
+@Module({ controllers: [UsersMeController, UsersWildcardController] })
+class VersionedWildcardModule {}
 
 @Controller({ path: 'users', host: ':tenant.example.com' })
 class TenantController {
@@ -368,6 +424,11 @@ describe('Route conflict policy (declaration strategy)', () => {
       await expect(b.app.init()).rejects.toThrow();
     });
 
+    it('with no policy, the first duplicate wins', async () => {
+      const t = await start(DuplicateModule);
+      expect(await t.get('/users/me')).toEqual({ status: 200, body: { from: 'A' } });
+    });
+
     it('with only shadow=error, the duplicate-only fixture still boots', async () => {
       const t = await start(DuplicateModule, { routeConflictPolicy: { shadow: 'error' } });
       expect(t.warnings).toHaveLength(0);
@@ -394,6 +455,39 @@ describe('Route conflict policy (declaration strategy)', () => {
       const b = await buildApp(HostPatternModule, { routeConflictPolicy: { shadow: 'error' } });
       await expect(b.app.init()).rejects.toThrow();
     });
+  });
+
+  describe('same-shape fixture', () => {
+    it('with shadow=error, bootstrap is aborted with the aggregated RouteConflictException', async () => {
+      const b = await buildApp(SameShapeModule, { routeConflictPolicy: { shadow: 'error' } });
+      await expect(b.app.init()).rejects.toBeInstanceOf(RouteConflictException);
+    });
+
+    it('with shadow=warn, one warning is emitted and the first route wins', async () => {
+      const t = await start(SameShapeModule, { routeConflictPolicy: { shadow: 'warn' } });
+      expect(t.warnings).toHaveLength(1);
+      expect(t.warnings[0]).toContain('/accounts/:username');
+      expect(await t.get('/accounts/alice')).toEqual({
+        status: 200,
+        body: { handler: 'byId', id: 'alice' },
+      });
+    });
+  });
+
+  describe('host-list fixture', () => {
+    for (const routeConflictPolicy of [{ duplicate: 'off' }, { duplicate: 'error' }] as const) {
+      it(`keeps a route whose host list only partly matches a repeated one (${JSON.stringify(routeConflictPolicy)})`, async () => {
+        const t = await start(HostListModule, { routeConflictPolicy });
+        expect(await t.get('/users/me', { headers: { Host: 'a.example.com' } })).toEqual({
+          status: 200,
+          body: { from: 'repeated' },
+        });
+        expect(await t.get('/users/me', { headers: { Host: 'b.example.com' } })).toEqual({
+          status: 200,
+          body: { from: 'two-hosts' },
+        });
+      });
+    }
   });
 
   describe('path case fixture', () => {
@@ -652,5 +746,61 @@ describe('Route resolution strategy with wildcards: specificity', () => {
 
   it('returns 404 for a known path on the wrong HTTP method', async () => {
     expect((await (await boot()).get('/files/readme', { method: 'POST' })).status).toBe(404);
+  });
+});
+
+describe('Route conflict policy (URI versioning + wildcard)', () => {
+  async function startVersioned(options: NestApplicationOptions = {}) {
+    const b = await buildApp(VersionedWildcardModule, options);
+    b.app.enableVersioning({ type: VersioningType.URI });
+    built = b.app;
+    await b.app.listen(0);
+    const url = await b.app.getUrl();
+    return async (path: string) => {
+      const res = await fetch(url + path);
+      const text = await res.text();
+      return { status: res.status, body: res.status === 200 ? JSON.parse(text) : text };
+    };
+  }
+
+  describe('runtime routing under URI versioning', () => {
+    it('routes GET /v1/users/me to the literal handler (UsersMeController)', async () => {
+      const get = await startVersioned();
+      expect(await get('/v1/users/me')).toEqual({ status: 200, body: { handler: 'me' } });
+    });
+
+    it('routes GET /v1/users/anything to the versioned wildcard handler', async () => {
+      const get = await startVersioned();
+      expect(await get('/v1/users/anything')).toEqual({
+        status: 200,
+        body: { handler: 'catchAll' },
+      });
+    });
+
+    it('routes GET /v1/users/a/b/c to the wildcard (absorbs multi-segment tail)', async () => {
+      const get = await startVersioned();
+      expect(await get('/v1/users/a/b/c')).toEqual({ status: 200, body: { handler: 'catchAll' } });
+    });
+
+    it('routes GET /v1/users/ to the wildcard as well', async () => {
+      const get = await startVersioned();
+      expect(await get('/v1/users/')).toEqual({ status: 200, body: { handler: 'catchAll' } });
+    });
+
+    it('does not route the bare GET /v1/users to the wildcard, as Express does not', async () => {
+      const get = await startVersioned();
+      expect((await get('/v1/users')).status).toBe(404);
+    });
+
+    it('routes the unversioned handler outside the /v1 prefix', async () => {
+      const get = await startVersioned();
+      expect(await get('/users/profile')).toEqual({ status: 200, body: { handler: 'profile' } });
+    });
+  });
+
+  it('still routes correctly through the deferred-registration path when a conflict policy is set', async () => {
+    const get = await startVersioned({ routeConflictPolicy: { duplicate: 'error' } });
+    expect(await get('/v1/users/me')).toEqual({ status: 200, body: { handler: 'me' } });
+    expect(await get('/v1/users/anything')).toEqual({ status: 200, body: { handler: 'catchAll' } });
   });
 });

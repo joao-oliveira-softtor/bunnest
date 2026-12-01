@@ -28,6 +28,14 @@ describe('URI Versioning', () => {
         await request(t).get('/v2/').expect(200).expect('Hello World V2!');
       });
 
+      it('V1, without the trailing slash', async () => {
+        await request(t).get('/v1').expect(200).expect('Hello World V1!');
+      });
+
+      it('V2, without the trailing slash', async () => {
+        await request(t).get('/v2').expect(200).expect('Hello World V2!');
+      });
+
       it('V3', async () => {
         await request(t).get('/v3/').expect(404);
       });
