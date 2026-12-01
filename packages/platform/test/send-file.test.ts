@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { bootstrap, type TestApp } from './helpers.js';
 
 let DIR: string;
+const cbLog: string[] = [];
 
 @Catch(ImATeapotException)
 class TeapotFilter implements ExceptionFilter {
@@ -85,6 +86,26 @@ class FilesController {
   @Get('download-as/:name')
   downloadAs(@Param('name') name: string, @Res() res: any) {
     res.download(join(DIR, name), 'relatório.txt');
+  }
+  @Get('files-cb/:name')
+  withCb(@Param('name') name: string, @Res() res: any) {
+    res.sendFile(join(DIR, name), (err?: Error) => cbLog.push(err ? 'err' : 'ok'));
+  }
+  @Get('nocache/:name')
+  noCache(@Param('name') name: string, @Res() res: any) {
+    res.sendFile(join(DIR, name), { cacheControl: false });
+  }
+  @Get('ctype/:name')
+  ctype(@Param('name') name: string, @Res() res: any) {
+    res.sendFile(join(DIR, name), { headers: { 'Content-Type': 'application/x-custom' } });
+  }
+  @Get('maxage/:kind/:v')
+  maxAge(@Param('kind') kind: string, @Param('v') v: string, @Res() res: any) {
+    res.sendFile(join(DIR, 'hello.txt'), { maxAge: kind === 'num' ? Number(v) : v });
+  }
+  @Get('download-quotes')
+  downloadQuotes(@Res() res: any) {
+    res.download(join(DIR, 'hello.txt'), "o'(r)*é.txt");
   }
   @Get('teapot')
   @UseFilters(TeapotFilter)
@@ -207,6 +228,94 @@ describe('res.sendFile / res.download', () => {
   it('answers itself when the request has no next', async () => {
     expect((await t.fetch('/no-next-missing')).status).toBe(404);
     expect((await t.fetch('/no-next-dir')).status).toBe(404);
+  });
+
+  it('reports success, not a 416 error, to the callback for 200, 206 and 304', async () => {
+    const etag = (await t.fetch('/files-cb/hello.txt')).headers.get('etag')!;
+    expect(cbLog.at(-1)).toBe('ok');
+    await t.fetch('/files-cb/hello.txt', { headers: { range: 'bytes=0-4' } });
+    expect(cbLog.at(-1)).toBe('ok');
+    const r = await t.fetch('/files-cb/hello.txt', { headers: { 'if-none-match': etag } });
+    expect(r.status).toBe(304);
+    expect(cbLog.at(-1)).toBe('ok');
+    expect(cbLog).toHaveLength(3);
+  });
+
+  it('cacheControl: false sends no Cache-Control', async () => {
+    const r = await t.fetch('/nocache/hello.txt');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBeNull();
+  });
+
+  it('keeps a Content-Type set by the caller', async () => {
+    const r = await t.fetch('/ctype/hello.txt');
+    expect(r.headers.get('content-type')).toBe('application/x-custom');
+  });
+
+  it('honors If-Range with a date: fresh or equal gives 206, older gives the whole file', async () => {
+    const lm = (await t.fetch('/files/hello.txt')).headers.get('last-modified')!;
+    const range = 'bytes=0-4';
+    const same = await t.fetch('/files/hello.txt', { headers: { range, 'if-range': lm } });
+    expect(same.status).toBe(206);
+    const later = new Date(Date.parse(lm) + 60_000).toUTCString();
+    const fresh = await t.fetch('/files/hello.txt', { headers: { range, 'if-range': later } });
+    expect(fresh.status).toBe(206);
+    const old = await t.fetch('/files/hello.txt', {
+      headers: { range, 'if-range': 'Thu, 01 Jan 1970 00:00:00 GMT' },
+    });
+    expect(old.status).toBe(200);
+    expect(await old.text()).toBe('hello from a file');
+  });
+
+  // In-process: Bun.serve must not be what slices or rejects the range.
+  it.each([
+    ['bytes=-100', 206, 'bytes 0-16/17', 'hello from a file'],
+    ['bytes=-1', 206, 'bytes 16-16/17', 'e'],
+    ['bytes=5-', 206, 'bytes 5-16/17', ' from a file'],
+    ['bytes=10-100', 206, 'bytes 10-16/17', ' a file'],
+    ['bytes=5-5', 206, 'bytes 5-5/17', ' '],
+    ['bytes=16-', 206, 'bytes 16-16/17', 'e'],
+    ['bytes=17-', 416, 'bytes */17', undefined],
+    ['bytes=-0', 416, 'bytes */17', undefined],
+    ['bytes=6-2', 200, null, 'hello from a file'],
+    ['bytes=-', 200, null, 'hello from a file'],
+    ['bytes=abc', 200, null, 'hello from a file'],
+  ])('range %s gives %d', async (range, status, contentRange, body) => {
+    const r = await t.adapter.fetch(
+      new Request('http://localhost/files/hello.txt', { headers: { range } }),
+    );
+    expect(r.status).toBe(status);
+    expect(r.headers.get('content-range')).toBe(contentRange);
+    if (body !== undefined) expect(await r.text()).toBe(body);
+  });
+
+  it('escapes quote characters in a non-ASCII download name', async () => {
+    const r = await t.fetch('/download-quotes');
+    expect(r.headers.get('content-disposition')).toBe(
+      `attachment; filename="o'(r)*?.txt"; filename*=UTF-8''o%27%28r%29%2A%C3%A9.txt`,
+    );
+  });
+
+  it.each([
+    ['str', '2h', 'public, max-age=7200'],
+    ['str', '10s', 'public, max-age=10'],
+    ['str', '1500', 'public, max-age=1'],
+    ['str', '1500ms', 'public, max-age=1'],
+    ['str', '3m', 'public, max-age=180'],
+    ['str', '1d', 'public, max-age=86400'],
+    ['str', '1w', 'public, max-age=604800'],
+    ['str', '1y', 'public, max-age=31557600'],
+    ['num', '5000', 'public, max-age=5'],
+  ])('maxAge %s %s sends %s', async (kind, v, expected) => {
+    const r = await t.fetch(`/maxage/${kind}/${v}`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe(expected);
+  });
+
+  it('maxAge abc is rejected: the client sees an error and no Cache-Control', async () => {
+    const r = await t.fetch('/maxage/str/abc');
+    expect(r.status).toBe(500);
+    expect(r.headers.get('cache-control')).toBeNull();
   });
 
   // In-process, so Bun.serve's own Range handling cannot be what answers.

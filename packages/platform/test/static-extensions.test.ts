@@ -36,3 +36,25 @@ describe('static assets: extensions', () => {
     expect(call).toThrow('root path must be a string');
   });
 });
+
+describe('static assets: extensions only for an extensionless, missing path', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'bunnest-static-extensions-edge-'));
+    await writeFile(join(dir, 'both'), 'plain');
+    await writeFile(join(dir, 'both.html'), 'html');
+    await writeFile(join(dir, 'page.txt.html'), 'wrong');
+    t = await bootstrap(EmptyModule, {
+      configure: (app) => app.useStaticAssets(dir, { extensions: ['html'] }),
+    });
+  });
+  afterAll(() => t.close());
+
+  it('prefers the file that exists over path.ext', async () => {
+    expect(await (await t.fetch('/both')).text()).toBe('plain');
+  });
+
+  it('does not try extensions for a missing path that already has one', async () => {
+    expect((await t.fetch('/page.txt')).status).toBe(404);
+  });
+});
