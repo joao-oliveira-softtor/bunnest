@@ -204,4 +204,15 @@ describe('res.sendFile / res.download', () => {
     expect((await t.fetch('/no-next-missing')).status).toBe(404);
     expect((await t.fetch('/no-next-dir')).status).toBe(404);
   });
+
+  // In-process, so Bun.serve's own Range handling cannot be what answers.
+  it('applies ranges itself, without Bun.serve', async () => {
+    const get = (path: string, headers: Record<string, string>) =>
+      t.adapter.fetch(new Request(`http://localhost${path}`, { headers }));
+    const r = await get('/files/hello.txt', { range: 'bytes=6-9' });
+    expect(r.status).toBe(206);
+    expect(r.headers.get('content-range')).toBe('bytes 6-9/17');
+    expect(await r.text()).toBe('from');
+    expect((await get('/files/hello.txt', { range: 'bytes=50-' })).status).toBe(416);
+  });
 });

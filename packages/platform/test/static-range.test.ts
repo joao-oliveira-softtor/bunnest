@@ -73,6 +73,21 @@ describe('static assets: byte ranges', () => {
     const r = await t.fetch('/hdr/video.bin');
     expect(r.headers.get('cache-control')).toBe('no-store');
   });
+
+  // In-process, so Bun.serve's own Range handling cannot be what answers.
+  it('applies ranges itself, without Bun.serve', async () => {
+    const get = (path: string) =>
+      t.adapter.fetch(
+        new Request(`http://localhost${path}`, { headers: { range: 'bytes=100-199' } }),
+      );
+    const r = await get('/public/video.bin');
+    expect(r.status).toBe(206);
+    expect(r.headers.get('content-range')).toBe('bytes 100-199/1000');
+    expect(new Uint8Array(await r.arrayBuffer())).toEqual(bytes.slice(100, 200));
+    const off = await get('/noranges/video.bin');
+    expect(off.status).toBe(200);
+    expect((await off.arrayBuffer()).byteLength).toBe(1000);
+  });
 });
 
 describe('static assets: options checked when mounting', () => {
