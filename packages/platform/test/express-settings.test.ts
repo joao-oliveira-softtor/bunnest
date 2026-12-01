@@ -43,6 +43,11 @@ describe('app.set trust proxy', () => {
     expect((await t.json<Echo>('/echo', { headers: chain })).body.ip).toMatch(/127\.0\.0\.1|::1/);
   });
 
+  test('null trusts nothing, as in Express', async () => {
+    t = await bootstrap(EchoModule, { configure: (app) => app.set('trust proxy', null) });
+    expect((await t.json<Echo>('/echo', { headers: chain })).body.ip).toMatch(/127\.0\.0\.1|::1/);
+  });
+
   test('a name list is compiled', async () => {
     t = await bootstrap(EchoModule, { configure: (app) => app.set('trust proxy', 'loopback') });
     const res = await t.json<Echo>('/echo', { headers: { 'x-forwarded-for': '203.0.113.7' } });
@@ -156,7 +161,7 @@ describe('app.set strict routing and case sensitive routing', () => {
     expect(t.adapter.set('strict routing')).toBe(true);
     expect(t.adapter.getRouteMatchingOptions().ignoreTrailingSlash).toBe(true);
     expect(warn).toHaveBeenCalledWith(
-      "app.set('strict routing') has no effect after routes are registered; set it before app.listen()",
+      "app.set('strict routing') has no effect after routes are registered; set it before app.init() or app.listen()",
     );
     warn.mockRestore();
   });

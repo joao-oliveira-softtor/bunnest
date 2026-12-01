@@ -55,6 +55,8 @@ export interface BunAdapterOptions {
 
 /** Express' `compileTrust`: a number trusts that many hops from the socket. */
 export function compileTrust(value: unknown): boolean | ((addr: string, hop: number) => boolean) {
+  // Express: `compileTrust(null)` trusts nothing.
+  if (value === null) return false;
   if (
     !['undefined', 'boolean', 'number', 'string', 'function'].includes(typeof value) &&
     !Array.isArray(value)
@@ -399,11 +401,11 @@ export class BunAdapter extends AbstractHttpAdapter<
         const isExactPath = path.endsWith('$');
         const converted = LegacyRouteConverter.tryConvert(isExactPath ? path.slice(0, -1) : path);
         let method = this.routerMethodFactory.get(this.router as never, requestMethod);
+        if (isExactPath && method === (this.router.use as unknown))
+          method = this.router.all as never;
         // Express adapter 12.6.3: under strict routing a path ending in "/" also registers without it.
         if (this.router.strict && converted.length > 1 && converted.endsWith('/'))
           method.call(this.router, converted.slice(0, -1), callback as RequestHandler);
-        if (isExactPath && method === (this.router.use as unknown))
-          method = this.router.all as never;
         return method.call(this.router, converted, callback as RequestHandler);
       } catch (e) {
         if (e instanceof TypeError) LegacyRouteConverter.printError(path);
@@ -492,7 +494,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       // Layers already added keep the old flags, so a late change would mix both behaviors.
       if (this.router.hasPathLayers) {
         this.logger.warn(
-          `app.set('${key}') has no effect after routes are registered; set it before app.listen()`,
+          `app.set('${key}') has no effect after routes are registered; set it before app.init() or app.listen()`,
         );
       } else if (key === 'strict routing') this.router.strict = !!value[0];
       else this.router.caseSensitive = !!value[0];
