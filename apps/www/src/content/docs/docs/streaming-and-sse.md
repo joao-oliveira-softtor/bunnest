@@ -59,6 +59,26 @@ res.sendBunFile(Bun.file('./big.mp4'));
 
 `Content-Type` and `Content-Length` are set from the file and Bun uses `sendfile` under the hood. `res.sendFile()` and `res.download()` are the Express-compatible spellings, with ranges and conditional requests (see [Static files](../static-files-and-views/#sending-one-file)).
 
+## Returning a Response, a stream or a generator
+
+A handler may return a Web `Response`, a `ReadableStream`, an async iterable (such as an async generator) or a Node `Readable`, and the adapter sends it.
+
+```ts
+@Get('count')
+async *count() {
+  for (let i = 1; i <= 3; i++) {
+    yield `${i}\n`;
+    await Bun.sleep(1000);
+  }
+}
+```
+
+- The first chunk of a generator goes out before it finishes.
+- `HEAD` gets the headers and no body.
+- A text `Content-Type` gets a `charset`, like `res.set` in Express.
+
+Bun has six limits on streaming responses: see [Differences from Express](../differences-from-express/#streaming-responses).
+
 ## Idle connections
 
 Long-lived streams that send nothing for longer than `serve.idleTimeout` (default 120 seconds) are closed by Bun. Send a heartbeat comment from SSE handlers that can go quiet, or raise the timeout up to Bun's maximum of 255 seconds.
