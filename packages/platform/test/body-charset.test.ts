@@ -290,6 +290,11 @@ describe('body charsets', () => {
       ],
       ['zero pairs ahead of one big-endian pair', [0, 0, 0, 0, 0, 0x41], '\0\0A'],
       [
+        'little-endian pairs that outnumber a big-endian-looking one',
+        [0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x00, 0x01],
+        'ABCĀ',
+      ],
+      [
         'a mix where the zero before the pair decides, read as big-endian',
         [0x41, 0x00, 0x00, 0x61, 0x00, 0x62],
         '䄀ab',
@@ -329,6 +334,21 @@ describe('body charsets', () => {
     it('reads a stream with no chunk as an empty body', async () => {
       t = await useParser('text');
       expect(await (await send('text/plain', chunked())).text()).toBe('');
+    });
+
+    it('hands an empty buffer to a raw parser for a stream with no chunk', async () => {
+      t = await useParser('raw');
+      // In-process, so no Content-Length is declared and the body is read as a stream.
+      const res = await t.adapter.fetch(
+        new Request('http://localhost/echo', {
+          method: 'POST',
+          headers: { 'content-type': 'application/octet-stream' },
+          body: chunked(),
+          duplex: 'half',
+        } as RequestInit),
+      );
+      expect(res.status).toBe(201);
+      expect(await res.text()).toBe('{"type":"Buffer","data":[]}');
     });
 
     it('accepts a chunked body of exactly the limit and refuses one byte more', async () => {

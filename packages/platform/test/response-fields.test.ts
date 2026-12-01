@@ -4,6 +4,8 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { BunRequest } from '../src/request.js';
+import { BunResponse } from '../src/response.js';
 import { bootstrap, type TestApp } from './helpers.js';
 
 type Probe = (res: any, req: any, q: Record<string, string>) => unknown;
@@ -188,8 +190,15 @@ const probes: Record<string, Probe> = {
     };
     res.render('v');
   },
+  'maxage-empty': (res) => res.sendFile(FILE, { maxAge: '' }),
   'close-on': (res) => res.on('close', () => (state.closed = 'on')),
   'close-once': (res) => res.once('close', () => (state.closed = 'once')),
+  // listens to `finish` only: a client that leaves must not mark the request aborted
+  'finish-once': (res, req) => {
+    res.once('finish', () => undefined);
+    state.listening = true;
+    req.native.signal.addEventListener('abort', () => (state.abortedSeen = req.aborted));
+  },
   state: (res) => res.json(state),
 };
 
@@ -271,6 +280,17 @@ describe('BunResponse fields and branches', () => {
 
   it('answers a HEAD for an empty body with Content-Length 0', async () => {
     const res = await get('empty', '', { method: 'HEAD' });
+    expect(res.headers.get('content-length')).toBe('0');
+  });
+
+  it('keeps the status message of writeHead on the Response handed to the caller', async () => {
+    const res = await t.adapter.fetch(new Request(`${t.url}/p/message`));
+    expect(res.status).toBe(201);
+    expect(res.statusText).toBe('Made Up');
+  });
+
+  it('declares Content-Length 0 on an empty HEAD answer before Bun adds anything', async () => {
+    const res = await t.adapter.fetch(new Request(`${t.url}/p/empty`, { method: 'HEAD' }));
     expect(res.headers.get('content-length')).toBe('0');
   });
 
@@ -377,6 +397,10 @@ describe('BunResponse fields and branches', () => {
   });
 
   describe('sendFile and download', () => {
+    it('refuses an empty maxAge instead of reading it as 0', async () => {
+      expect((await get('maxage-empty')).status).toBe(500);
+    });
+
     it('does not call next after a successful sendFile', async () => {
       expect(await (await get('file-next')).text()).toBe('hello');
       await Bun.sleep(50);
@@ -437,6 +461,25 @@ describe('BunResponse fields and branches', () => {
       expect((await get('render-fail', 'status=418')).status).toBe(418);
       expect((await get('render-fail')).status).toBe(500);
     });
+  });
+
+  it('destroys a streaming response whose body the client cancels, even one not linked to its request', async () => {
+    const res = new BunResponse(new BunRequest(new Request('http://localhost/')));
+    res.flushHeaders();
+    await (await res.response).body!.cancel();
+    expect(res.destroyed).toBe(true);
+  });
+
+  it('does not watch for a client that leaves when only finish is listened to', async () => {
+    delete state.abortedSeen;
+    delete state.listening;
+    const controller = new AbortController();
+    const pending = get('finish-once', '', { signal: controller.signal }).catch(() => undefined);
+    for (let i = 0; i < 100 && !state.listening; i++) await Bun.sleep(5);
+    controller.abort();
+    await pending;
+    for (let i = 0; i < 100 && state.abortedSeen === undefined; i++) await Bun.sleep(10);
+    expect(state.abortedSeen).toBe(false);
   });
 
   it.each(['on', 'once'])(

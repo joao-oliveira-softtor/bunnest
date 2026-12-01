@@ -1138,7 +1138,10 @@ describe('multer utilities', () => {
       const res = new PassThrough();
       const store = { _removeFile: (_r: any, f: any, cb: () => void) => (removed.push(f), cb()) };
       const result = throwError(() => err).pipe(removeFilesOnPipeRejection(store, req, res));
-      await new Promise<void>((resolve) => result.subscribe({ error: () => resolve() }));
+      const delivered = await new Promise((resolve) =>
+        result.subscribe({ error: (e) => resolve(e) }),
+      );
+      expect(delivered).toBe(err);
       res.end();
       res.resume();
       await tick();
@@ -1153,6 +1156,7 @@ describe('multer utilities', () => {
     expect(await run({ files: { a: [stored] }, [flag]: true })).toEqual([stored]);
     expect(await run({ [flag]: true })).toEqual([]);
     expect(await run(undefined)).toEqual([]);
+    expect(await run({ file: stored, [flag]: false })).toEqual([]);
   });
 
   test("transformException keeps what is not multer's, and maps by code", () => {

@@ -426,7 +426,28 @@ describe('StreamableFile replies', () => {
     plain() {
       return new StreamableFile(Buffer.from('abc'));
     }
+    @Get('bad-chunk')
+    badChunk() {
+      return new StreamableFile(Readable.from([{ a: 1 }]));
+    }
+    @Get('early-error')
+    earlyError() {
+      const source = new Readable({
+        read() {
+          this.destroy(new Error('early'));
+        },
+      });
+      return new StreamableFile(source, { type: 'image/' });
+    }
+    @Get('endless')
+    endless() {
+      const source = new Readable({ read() {} });
+      source.push('x');
+      sourceClosed = new Promise((resolve) => source.once('close', () => resolve('closed')));
+      return new StreamableFile(source);
+    }
   }
+  let sourceClosed: Promise<string>;
   @Module({ controllers: [StreamController] })
   class StreamModule {}
 
@@ -448,6 +469,38 @@ describe('StreamableFile replies', () => {
       Bun.sleep(1500).then(() => 'hung'),
     ]);
     expect(outcome).toBe('done');
+  });
+
+  it('turns an object chunk of an object-mode source into a 400 answer', async () => {
+    const t = await boot(StreamModule, () => {});
+    const r = await t.fetch('/bad-chunk');
+    expect(r.status).toBe(400);
+    expect(await r.text()).toBe('Bad Request');
+  });
+
+  it('answers a stream that fails before sending anything even with a malformed type', async () => {
+    const t = await boot(StreamModule, () => {});
+    const r = await t.fetch('/early-error');
+    expect(r.status).toBe(400);
+    expect(r.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(await r.text()).toBe('Bad Request');
+  });
+
+  it('closes the source of a stream whose client leaves before the end', async () => {
+    const t = await boot(StreamModule, () => {});
+    const controller = new AbortController();
+    const r = await t.fetch('/endless', { signal: controller.signal });
+    const reader = r.body!.getReader();
+    await reader.read();
+    controller.abort();
+    const outcome = await Promise.race([sourceClosed, Bun.sleep(2000).then(() => 'still open')]);
+    expect(outcome).toBe('closed');
+  });
+
+  it('declares the length of a file in the answer it hands back', async () => {
+    const t = await boot(StreamModule, () => {});
+    const r = await t.adapter.fetch(new Request(`${t.url}/plain`));
+    expect(r.headers.get('content-length')).toBe('3');
   });
 
   it('sets no Content-Disposition when the file has none, and the default type', async () => {

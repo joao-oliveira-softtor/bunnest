@@ -255,13 +255,17 @@ describe('res.sendFile / res.download', () => {
   it('honors If-Range with a date: fresh or equal gives 206, older gives the whole file', async () => {
     const lm = (await t.fetch('/files/hello.txt')).headers.get('last-modified')!;
     const range = 'bytes=0-4';
-    const same = await t.fetch('/files/hello.txt', { headers: { range, 'if-range': lm } });
+    // In-process: Bun.serve would answer a Range itself.
+    const inProcess = (headers: Record<string, string>) =>
+      t.adapter.fetch(new Request('http://localhost/files/hello.txt', { headers }));
+    const same = await inProcess({ range, 'if-range': lm });
     expect(same.status).toBe(206);
     const later = new Date(Date.parse(lm) + 60_000).toUTCString();
-    const fresh = await t.fetch('/files/hello.txt', { headers: { range, 'if-range': later } });
+    const fresh = await inProcess({ range, 'if-range': later });
     expect(fresh.status).toBe(206);
-    const old = await t.fetch('/files/hello.txt', {
-      headers: { range, 'if-range': 'Thu, 01 Jan 1970 00:00:00 GMT' },
+    const old = await inProcess({
+      range,
+      'if-range': 'Thu, 01 Jan 1970 00:00:00 GMT',
     });
     expect(old.status).toBe(200);
     expect(await old.text()).toBe('hello from a file');

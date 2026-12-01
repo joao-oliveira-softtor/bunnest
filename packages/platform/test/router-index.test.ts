@@ -939,6 +939,16 @@ describe('Router registration and failure edges', () => {
     ]);
   });
 
+  it('files a route with an empty path under strict routing with every request', () => {
+    const log: string[] = [];
+    const router = new Router();
+    router.strict = true;
+    router.get('', handlers(log)('empty'));
+    expect((router as unknown as { layers: { bucket?: unknown }[] }).layers[0]!.bucket).toBe(
+      undefined,
+    );
+  });
+
   it('lets use("/") and use("") match every path', () => {
     const log: string[] = [];
     const router = new Router();
