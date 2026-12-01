@@ -191,6 +191,7 @@ export class Router {
       err ? this.finalError(err, req, res) : this.finalNotFound(req, res);
     };
 
+    req.next = next;
     next();
   }
 

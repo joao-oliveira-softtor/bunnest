@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join, normalize, resolve, sep } from 'node:path';
 import type { RequestHandler } from './router.js';
+import { isFresh, toSeconds } from './send.js';
 
 export interface StaticOptions {
   /** URL prefix the files are mounted under, e.g. `/public`. */
@@ -116,40 +117,4 @@ async function statSafe(path: string) {
   } catch {
     return null;
   }
-}
-
-function toSeconds(maxAge: number | string | undefined): number | undefined {
-  if (maxAge === undefined) return undefined;
-  if (typeof maxAge === 'number') return Math.floor(maxAge / 1000);
-  const m = /^(\d+)\s*(ms|s|m|h|d|w|y)?$/i.exec(maxAge.trim());
-  if (!m) throw new TypeError(`Invalid maxAge: ${maxAge}`);
-  const n = Number(m[1]);
-  const unit = (m[2] ?? 'ms').toLowerCase();
-  const seconds = {
-    ms: n / 1000,
-    s: n,
-    m: n * 60,
-    h: n * 3600,
-    d: n * 86400,
-    w: n * 604800,
-    y: n * 31557600,
-  }[unit]!;
-  return Math.floor(seconds);
-}
-
-function isFresh(
-  headers: Record<string, string>,
-  etag: string | undefined,
-  mtimeMs: number,
-): boolean {
-  const noneMatch = headers['if-none-match'];
-  if (noneMatch && etag) {
-    return noneMatch.split(',').some((t) => t.trim() === etag || t.trim() === '*');
-  }
-  const since = headers['if-modified-since'];
-  if (since) {
-    const t = Date.parse(since);
-    return !Number.isNaN(t) && Math.floor(mtimeMs / 1000) * 1000 <= t;
-  }
-  return false;
 }

@@ -1,6 +1,6 @@
 export { BunAdapter, type BunAdapterOptions } from './adapter.js';
 export { BunRequest, BunSocket } from './request.js';
-export { BunResponse, type CookieOptions } from './response.js';
+export { BunResponse, type CookieOptions, type SendFileOptions } from './response.js';
 export {
   BunHttpServer,
   type BunServeOptions,

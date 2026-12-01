@@ -1,6 +1,11 @@
+import { stat } from 'node:fs/promises';
+import { isAbsolute, join, normalize, resolve as resolvePath, sep } from 'node:path';
 import { Writable } from 'node:stream';
+import { HttpException } from '@nestjs/common';
 import type { BunFile } from 'bun';
 import type { BunRequest } from './request.js';
+import type { NextFunction } from './router.js';
+import { contentDisposition, sendStat, type SendOptions } from './send.js';
 import { isObject, lookupType, normalizeContentType, statusText } from './utils.js';
 
 export interface CookieOptions {
@@ -14,6 +19,25 @@ export interface CookieOptions {
   partitioned?: boolean;
   priority?: 'low' | 'medium' | 'high';
   encode?: (value: string) => string;
+}
+
+export type SendFileOptions = SendOptions & {
+  root?: string;
+  headers?: Record<string, string>;
+  dotfiles?: 'allow' | 'deny' | 'ignore';
+};
+
+type FileError = Error & { status: number; code?: string };
+const UP_PATH = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+const NOT_FOUND_CODES = new Set(['ENOENT', 'ENAMETOOLONG', 'ENOTDIR']);
+
+/** The error `sendFile` reports: Nest's own `HttpException`, plus the `send`/`http-errors` fields. */
+function fileError(status: number, code?: string): FileError {
+  return Object.assign(new HttpException(statusText(status), status), {
+    code,
+    statusCode: status,
+    expose: true,
+  }) as unknown as FileError;
 }
 
 type HeaderValue = string | string[];
@@ -369,26 +393,96 @@ export class BunResponse extends Writable {
     return this;
   }
 
-  /** Express `res.sendFile(absolutePath)`; the path must be absolute. */
-  async sendFile(
+  /**
+   * Express `res.sendFile`: ranges, conditional requests and path protection as in `send`.
+   * Errors go to `callback`, or to the request's `next` (a directory falls through as not found).
+   */
+  sendFile(
     path: string,
-    options: { headers?: Record<string, string> } = {},
+    options?: SendFileOptions | ((err?: Error) => void),
     callback?: (err?: Error) => void,
-  ): Promise<void> {
-    try {
-      const file = Bun.file(path);
-      if (!(await file.exists()))
-        throw Object.assign(new Error(`ENOENT: no such file '${path}'`), {
-          status: 404,
-          code: 'ENOENT',
-        });
-      if (options.headers) this.set(options.headers);
-      this.sendBunFile(file);
-      callback?.();
-    } catch (error) {
-      if (callback) callback(error as Error);
-      else throw error;
+  ): void {
+    if (typeof options === 'function') [callback, options] = [options, undefined];
+    const opts = options ?? {};
+    if (!path) throw new TypeError('path argument is required to res.sendFile');
+    if (typeof path !== 'string') throw new TypeError('path must be a string to res.sendFile');
+    if (!opts.root && !isAbsolute(path))
+      throw new TypeError('path must be absolute or specify root to res.sendFile');
+
+    const next = this.req.next as NextFunction | undefined;
+    const fail = (err: unknown) => {
+      if (next) return next(err);
+      if (!this.headersSent) this.status((err as { status?: number }).status ?? 500).end();
+    };
+    const finish = (err?: FileError) => {
+      if (callback) {
+        try {
+          const result = callback(err) as unknown;
+          if (result instanceof Promise) result.catch(fail);
+        } catch (thrown) {
+          fail(thrown);
+        }
+      } else if (err?.code === 'EISDIR' && next) next();
+      else if (err) fail(err);
+    };
+
+    void (async () => {
+      if (path.includes('\0')) return finish(fileError(400));
+      let target: string;
+      let parts: string[];
+      if (opts.root) {
+        const relative = normalize('.' + sep + path);
+        if (UP_PATH.test(relative)) return finish(fileError(403));
+        parts = relative.split(sep);
+        target = normalize(join(opts.root, relative));
+      } else {
+        if (UP_PATH.test(path)) return finish(fileError(403));
+        parts = normalize(path).split(sep);
+        target = resolvePath(path);
+      }
+      const dotfiles = opts.dotfiles ?? 'ignore';
+      if (dotfiles !== 'allow' && parts.some((p) => p.length > 1 && p.startsWith('.'))) {
+        return finish(fileError(dotfiles === 'deny' ? 403 : 404));
+      }
+      let info;
+      try {
+        info = await stat(target);
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        return finish(fileError(NOT_FOUND_CODES.has(code ?? '') ? 404 : 500, code));
+      }
+      if (info.isDirectory()) return finish(fileError(404, 'EISDIR'));
+      if (opts.headers) this.set(opts.headers);
+      const sent = sendStat(this.req, this, target, info, { ...opts, maxAge: opts.maxAge ?? 0 });
+      finish(sent ? undefined : fileError(416));
+    })().catch(fail);
+  }
+
+  /** Express `res.download`: `sendFile` with `Content-Disposition: attachment`. */
+  download(
+    path: string,
+    filename?: string | SendFileOptions | ((err?: Error) => void),
+    options?: SendFileOptions | ((err?: Error) => void),
+    callback?: (err?: Error) => void,
+  ): void {
+    let name: string | undefined;
+    let opts: SendFileOptions = {};
+    if (typeof filename === 'function') callback = filename;
+    else if (typeof filename === 'object') {
+      opts = filename;
+      if (typeof options === 'function') callback = options;
+    } else {
+      name = filename;
+      if (typeof options === 'function') callback = options;
+      else opts = options ?? {};
     }
+    const headers: Record<string, string> = {
+      'Content-Disposition': contentDisposition(name || path),
+    };
+    for (const [key, value] of Object.entries(opts.headers ?? {})) {
+      if (key.toLowerCase() !== 'content-disposition') headers[key] = value;
+    }
+    this.sendFile(opts.root ? path : resolvePath(path), { ...opts, headers }, callback);
   }
 
   cookie(name: string, value: string | object, options: CookieOptions = {}): this {
