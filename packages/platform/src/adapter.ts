@@ -43,6 +43,11 @@ export interface BunAdapterOptions {
    * does not match; if nothing else serves the request it is answered with 414. Default: no limit, as Express.
    */
   maxParamLength?: number;
+  /**
+   * Replaces the flat query parser (Express 5's "simple"), e.g. `(str) => qs.parse(str)` for nested
+   * objects. Receives the query string without `?`, and `''` when there is none.
+   */
+  querystringParser?: (str: string) => Record<string, any>;
   /** Default body limit for the built-in JSON/urlencoded parsers. Default `100kb`. */
   bodyLimit?: number | string;
 }
@@ -100,7 +105,12 @@ export class BunAdapter extends AbstractHttpAdapter<
   constructor(options: BunAdapterOptions = {}) {
     super(new Router({ maxParamLength: options.maxParamLength }));
     this.adapterOptions = options;
-    const { trustProxy } = options;
+    const { trustProxy, querystringParser } = options;
+    if (querystringParser !== undefined && typeof querystringParser !== 'function') {
+      throw new TypeError(
+        `Invalid querystringParser: ${String(querystringParser)} (expected a function)`,
+      );
+    }
     this.trustProxy =
       typeof trustProxy === 'string' || Array.isArray(trustProxy)
         ? proxyAddr.compile(
@@ -133,7 +143,11 @@ export class BunAdapter extends AbstractHttpAdapter<
         new Response('Service Unavailable', { status: 503, headers: { connection: 'close' } }),
       );
     }
-    const req = new BunRequest(request, { server, trustProxy: this.trustProxy });
+    const req = new BunRequest(request, {
+      server,
+      trustProxy: this.trustProxy,
+      querystringParser: this.adapterOptions.querystringParser,
+    });
     const res = new BunResponse(req);
     req.res = res;
     if (this.views.configured) res.viewRenderer = (view, data) => this.renderView(res, view, data);

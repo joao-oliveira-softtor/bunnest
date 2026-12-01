@@ -1,3 +1,4 @@
+import qs from 'qs';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { BunAdapter } from '../src/index.js';
 import { bootstrap, type TestApp } from './helpers.js';
@@ -155,5 +156,47 @@ describe('Adapter options for requests', () => {
       protocol: 'http',
       hostname: new URL(t.url).hostname,
     });
+  });
+
+  const QUERY = 'filter[where][name]=John&item[]=1&item[]=2';
+
+  it('should parse nested objects and arrays in the query string with the parser it is given', async () => {
+    t = await bootstrap(RequestOptionsModule, {
+      adapter: { querystringParser: (str) => qs.parse(str) },
+    });
+
+    const res = await request(t).get(`/search?${QUERY}`);
+
+    expect(res.body).toEqual({ filter: { where: { name: 'John' } }, item: ['1', '2'] });
+  });
+
+  it('should leave the query string flat by default', async () => {
+    t = await bootstrap(RequestOptionsModule);
+
+    const res = await request(t).get(`/search?${QUERY}`);
+
+    expect(res.body).toEqual({ 'filter[where][name]': 'John', 'item[]': ['1', '2'] });
+  });
+
+  it('should hand the parser the query without "?", and an empty string when there is none', async () => {
+    const seen: string[] = [];
+    t = await bootstrap(RequestOptionsModule, {
+      adapter: {
+        querystringParser: (str) => {
+          seen.push(str);
+          return { parsed: str };
+        },
+      },
+    });
+
+    expect((await request(t).get('/search?a=1&b=2')).body).toEqual({ parsed: 'a=1&b=2' });
+    expect((await request(t).get('/search')).body).toEqual({ parsed: '' });
+    expect(seen).toEqual(['a=1&b=2', '']);
+  });
+
+  it.each([null, 'qs', {}])('should reject %p as querystringParser', (value) => {
+    expect(() => new BunAdapter({ querystringParser: value as never })).toThrow(
+      new TypeError(`Invalid querystringParser: ${String(value)} (expected a function)`),
+    );
   });
 });

@@ -62,6 +62,9 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | App type inferred: `NestFactory.create(AppModule, new BunAdapter())` returns `NestBunApplication` | ✅ |
 | Security hooks (`useSecurityHeaders`, `enableCsrfProtection`) | ✅ via `AbstractHttpAdapter` |
 | `trustProxy` (`req.ip`, `req.ips`, `req.protocol`, `req.host` via `X-Forwarded-*`) | ✅ |
+| `trustProxy` as a list, CIDR or `(addr, hop) => boolean` (`'loopback'`, `['10.0.0.0/8']`; not a hop count) | ✅ |
+| `maxParamLength` (longer route parameters do not match; `414` if nothing else serves the request) | ✅ |
+| `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
 | Multipart via the `@UploadedFile()` decorator | ⏳ planned |
@@ -89,7 +92,9 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 
 ```ts
 new BunAdapter({
-  trustProxy: true,          // honor X-Forwarded-For / -Proto / -Host
+  trustProxy: true,          // honor X-Forwarded-For / -Proto / -Host; or 'loopback', a CIDR list, a function
+  maxParamLength: 100,       // longer route params don't match (414); default: no limit
+  querystringParser: (s) => qs.parse(s), // default: flat, like Express 5
   bodyLimit: '1mb',          // default 100kb, same as Express
   serve: {                   // forwarded to Bun.serve()
     idleTimeout: 120,        // seconds, max 255

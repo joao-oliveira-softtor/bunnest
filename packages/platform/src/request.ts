@@ -59,6 +59,8 @@ export interface BunRequestInit {
   server?: Server<unknown> | null;
   /** `true` trusts every `X-Forwarded-*` header; a function decides per hop (see `proxy-addr`). */
   trustProxy?: boolean | ((addr: string, hop: number) => boolean);
+  /** Replaces the flat query parser; receives the query string without `?`. */
+  querystringParser?: (str: string) => Record<string, any>;
 }
 
 /**
@@ -99,10 +101,11 @@ export class BunRequest extends Readable {
 
   private readonly search: string;
   private readonly trustProxy: boolean | ((addr: string, hop: number) => boolean);
+  private readonly querystringParser?: (str: string) => Record<string, any>;
   private readonly server: Server<unknown> | null;
   private streamReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private abortWatched = false;
-  private _query?: Record<string, string | string[]>;
+  private _query?: Record<string, any>;
   private _headers?: Record<string, string>;
   private _socket?: BunSocket;
   private _remote?: SocketAddress | null;
@@ -113,6 +116,7 @@ export class BunRequest extends Readable {
     this.method = native.method.toUpperCase();
     this.signal = native.signal;
     this.trustProxy = init.trustProxy ?? false;
+    this.querystringParser = init.querystringParser;
     this.server = init.server ?? null;
 
     // "scheme://host[:port]/path?query" → split without paying for `new URL()`.
@@ -127,8 +131,10 @@ export class BunRequest extends Readable {
   }
 
   /** Express 5 "simple" query parsing, computed on first access. */
-  get query(): Record<string, string | string[]> {
-    return (this._query ??= parseQuery(this.search));
+  get query(): Record<string, any> {
+    return (this._query ??= this.querystringParser
+      ? this.querystringParser(this.search.slice(1))
+      : parseQuery(this.search));
   }
 
   /** Lower-cased header map, built on first access. */
