@@ -10,15 +10,15 @@ Requires **Bun 1.4 or newer** (`bun upgrade`) and **NestJS 12 or newer**.
 **1.0 is in release candidate.** Until 1.0.0 is out, install it with the `next` tag: `bunx @softtor/create-bunnest@next my-api`, `bun add @softtor/bunnest-platform@next` (same for the other packages). Without the tag you get 0.5.0.
 
 ```bash
-bunx @softtor/create-bunnest my-api
+bunx @softtor/create-bunnest@next my-api
 ```
 
-`bun create @softtor/bunnest my-api` does the same. The project runs on the Bun adapter; pass `--adapter express` for the Express platform, which earlier versions of the generator used by default.
+`bun create @softtor/bunnest@next my-api` does the same. The project runs on the Bun adapter; pass `--adapter express` for the Express platform, which earlier versions of the generator used by default.
 
 ## Add it to an existing project
 
 ```bash
-bun add @softtor/bunnest-platform
+bun add @softtor/bunnest-platform@next
 ```
 
 Then pass it to `NestFactory.create()`. This is the only code change:

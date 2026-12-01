@@ -5,8 +5,10 @@ description: WebSocket and Socket.IO gateways on Bun.serve with @softtor/bunnest
 
 NestJS WebSocket gateways on `Bun.serve`, on the same port as the HTTP app. It is the counterpart of `@nestjs/platform-ws` for [`@softtor/bunnest-platform`](https://www.npmjs.com/package/@softtor/bunnest-platform): gateways, `@SubscribeMessage()`, guards, pipes, interceptors and exception filters work unchanged.
 
+1.0 is in release candidate: until 1.0.0 is out, install with the `next` tag as shown (without it you get 0.5.0).
+
 ```bash
-bun add @softtor/bunnest-ws @nestjs/websockets
+bun add @softtor/bunnest-ws@next @nestjs/websockets
 ```
 
 ```ts
@@ -66,7 +68,7 @@ linker = "hoisted"
 `@softtor/bunnest-socket.io` serves Socket.IO gateways on the same port, through [`@socket.io/bun-engine`](https://github.com/socketio/bun-engine) and the same upgrade hook. It is the counterpart of `@nestjs/platform-socket.io`: namespaces, rooms, acknowledgements, `@SubscribeMessage()`, guards, pipes, interceptors and exception filters work unchanged, over `websocket` and `polling`.
 
 ```bash
-bun add @softtor/bunnest-socket.io @nestjs/websockets @nestjs/platform-socket.io socket.io
+bun add @softtor/bunnest-socket.io@next @nestjs/websockets @nestjs/platform-socket.io socket.io
 ```
 
 ```ts
