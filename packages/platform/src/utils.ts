@@ -173,20 +173,23 @@ function specify(type: string, spec: AcceptSpec, i: number) {
  */
 export function negotiateRedirectType(accept: string | undefined): string | undefined {
   const accepts = parseAccept(accept || '*/*');
-  const priorities = REDIRECT_TYPES.map((type, index) => {
-    let priority = { i: index, o: -1, q: 0, s: 0 };
-    for (const a of accepts) {
-      const spec = specify(type, a, index);
-      if (spec && (priority.s - spec.s || priority.q - spec.q || priority.o - spec.o) < 0) {
-        priority = spec;
-      }
-    }
-    return priority;
-  });
+  const priorities = REDIRECT_TYPES.map((type, index) => bestSpec(type, index, accepts));
   const best = priorities
     .filter((p) => p.q > 0)
     .sort((a, b) => b.q - a.q || b.s - a.s || a.o - b.o || a.i - b.i)[0];
   return best && REDIRECT_TYPES[best.i];
+}
+
+/** The highest-priority `accepts` spec for one type, or the unacceptable default (q 0). */
+function bestSpec(type: string, index: number, accepts: ReturnType<typeof parseAccept>) {
+  let priority = { i: index, o: -1, q: 0, s: 0 };
+  for (const a of accepts) {
+    const spec = specify(type, a, index);
+    if (spec && (priority.s - spec.s || priority.q - spec.q || priority.o - spec.o) < 0) {
+      priority = spec;
+    }
+  }
+  return priority;
 }
 
 /** Loads an optional package; a missing one fails with `message`, any other error is rethrown. */
