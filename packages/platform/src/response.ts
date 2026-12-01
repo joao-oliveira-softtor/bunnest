@@ -285,6 +285,12 @@ export class BunResponse extends Writable {
   // ---- Express surface ----------------------------------------------------------
 
   status(code: number): this {
+    if (!Number.isInteger(code)) throw new TypeError(`Invalid status code: ${String(code)}`);
+    if (code < 100 || code > 999) {
+      throw new RangeError(
+        `Invalid status code: ${code}. Status code must be greater than 99 and less than 1000.`,
+      );
+    }
     this.statusCode = code;
     return this;
   }

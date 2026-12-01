@@ -305,19 +305,29 @@ export class BunAdapter extends AbstractHttpAdapter<
       return stream.pipe(response).on('error', (err) => body.errorLogger(err));
     }
 
+    let payload = body;
+    // json() would serialize every enumerable property of an Error (e.g. an HTTP client's config)
+    if (body instanceof Error && response.statusCode >= HttpStatus.BAD_REQUEST) {
+      payload = {
+        statusCode: response.statusCode,
+        message: STATUS_CODES[response.statusCode] ?? 'Error',
+      };
+    }
     const contentType = response.getHeader('Content-Type');
+    const bodyStatus = (payload as { statusCode?: number })?.statusCode;
     if (
       typeof contentType === 'string' &&
-      !contentType.startsWith('application/json') &&
-      ((body as { statusCode?: number })?.statusCode ?? 0) >= HttpStatus.BAD_REQUEST
+      !isJsonContentType(contentType) &&
+      (bodyStatus! >= HttpStatus.BAD_REQUEST ||
+        (isObject(payload) && !isNil(statusCode) && statusCode >= HttpStatus.BAD_REQUEST))
     ) {
       this.logger.warn(
         "Content-Type doesn't match Reply body, you might need a custom ExceptionFilter for non-JSON responses",
       );
       response.setHeader('Content-Type', 'application/json');
     }
-    if (Buffer.isBuffer(body) || body instanceof Uint8Array) return response.send(body);
-    return isObject(body) ? response.json(body) : response.send(String(body));
+    if (Buffer.isBuffer(payload) || payload instanceof Uint8Array) return response.send(payload);
+    return isObject(payload) ? response.json(payload) : response.send(String(payload));
   }
 
   override status(response: BunResponse, statusCode: number): BunResponse {
@@ -571,6 +581,11 @@ export class BunAdapter extends AbstractHttpAdapter<
   private normalizePrefix(prefix?: string): string {
     return prefix ? stripEndSlash(addLeadingSlash(prefix)) : '';
   }
+}
+
+function isJsonContentType(contentType: string): boolean {
+  const type = contentType.split(';')[0]!.trim().toLowerCase();
+  return type.startsWith('application/json') || type.endsWith('+json');
 }
 
 function setIfMissing(
