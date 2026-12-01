@@ -18,3 +18,4 @@ export { serveStatic, type StaticOptions } from './static.js';
 export { type ViewEngine, type ViewEngineOption } from './views.js';
 export { HttpError } from './errors.js';
 export type { NestBunApplication } from './interfaces.js';
+export * from './multer/index.js';
