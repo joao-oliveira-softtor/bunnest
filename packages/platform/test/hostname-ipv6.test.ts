@@ -36,6 +36,8 @@ async function rawHostname(port: number, headers: string[]): Promise<string> {
 const cases: [string, string[], boolean][] = [
   ['Host com porta', ['Host: [::1]:3000'], false],
   ['Host sem porta', ['Host: [::1]'], false],
+  ['Host sem fechar o colchete', ['Host: [::1'], false],
+  ['Host com texto depois do colchete', ['Host: [::1]x:3000'], false],
   ['X-Forwarded-Host com trust proxy', ['Host: x', 'X-Forwarded-Host: [::1]:3000'], true],
 ];
 
@@ -50,7 +52,6 @@ describe('req.hostname com IPv6', () => {
     await ex.listen(0, '127.0.0.1');
     try {
       const expected = await rawHostname(Number(new URL(await ex.getUrl()).port), headers);
-      expect(expected).toBe('[::1]');
       expect(await rawHostname(Number(new URL(app.url).port), headers)).toBe(expected);
     } finally {
       await ex.close();

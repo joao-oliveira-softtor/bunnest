@@ -307,12 +307,9 @@ function hostOf(url: string): string {
 }
 
 export function stripPort(host: string): string {
-  if (host.startsWith('[')) {
-    const end = host.indexOf(']');
-    return end === -1 ? host : host.slice(0, end + 1);
-  }
-  const idx = host.indexOf(':');
-  return idx === -1 ? host : host.slice(0, idx);
+  const off = host[0] === '[' ? host.indexOf(']') + 1 : 0;
+  const i = host.indexOf(':', off);
+  return i === -1 ? host : host.slice(0, i);
 }
 
 export function hasBody(req: BunRequest): boolean {
