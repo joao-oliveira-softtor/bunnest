@@ -59,7 +59,7 @@ Middleware that mounts Express sub-routers, rewrites `req.url`, or reaches into 
 |---|---|
 | `express.static` | `app.useStaticAssets(dir, options)` |
 | `express.json()` / `urlencoded()` | registered by default; `app.useBodyParser('text')` for more |
-| `cookie-parser` | read `req.headers.cookie`, or use Bun's `Bun.CookieMap` |
+| `cookie-parser` | works unchanged: `app.use(cookieParser(secret))` |
 | `multer` | import `FileInterceptor` & co. from `@softtor/bunnest-platform` and `bun add multer`; see [File upload](../file-upload/) |
 | `helmet` | Nest 12's `app.useSecurityHeaders()` |
 
@@ -120,6 +120,17 @@ app.use(session({ secret: 'change-me', resave: false, saveUninitialized: false }
 
 supertest needs a Node `http.Server`. Use the in-process `adapter.fetch()` instead, see [Testing without a port](../testing/).
 
-## 10. Things that behave slightly differently
+## 10. What can break
 
-See [Differences from Express](../differences-from-express/). The short list: simple query-string parsing, flat urlencoded bodies (if your forms use nested fields like `a[b]=1`: `bun add qs` and `app.useBodyParser('urlencoded', { extended: true })`), `Buffer` return values sent as bytes, and route order that is first-match like Express.
+- Nested urlencoded forms (`a[b]=1`) are flat by default here, while Nest's Express adapter nests them: `bun add qs` and `app.useBodyParser('urlencoded', { extended: true })`. See [Differences from Express](../differences-from-express/#urlencoded-bodies-are-flat-by-default).
+- `httpsOptions` without `key` and `cert` (for example `pfx` only) stops startup. See [Differences from Express](../differences-from-express/#httpsoptions-forwards-only-what-buns-tls-accepts).
+- `@nestjs/platform-ws` and `@nestjs/platform-socket.io` become `@softtor/bunnest-ws` and `@softtor/bunnest-socket.io`, and `@softtor/bunnest-ws` refuses `verifyClient` at startup. See [WebSockets](../websockets/).
+- supertest does not work; use `adapter.fetch()`. See [Differences from Express](../differences-from-express/#no-supertest).
+- `@nestjs/serve-static` still needs `express` installed. See [Compatibility](../compatibility/).
+- Bun caps bodies at `serve.maxRequestBodySize` (128 MiB) and may reset the connection on the 413. See [Differences from Express](../differences-from-express/#bun-caps-every-request-body-uploads-included).
+- `app.close()` drains for 10 s (`serve.shutdownTimeout`). See [Differences from Express](../differences-from-express/#appclose-drains-for-a-limited-time).
+- `req.raw` is now `req.native`. See [Differences from Express](../differences-from-express/#reqraw-does-not-exist).
+- Statuses outside 200-599 answer 500. See [Differences from Express](../differences-from-express/#statuses-outside-200-599-answer-500).
+- `Buffer` return values are sent as bytes. See [Differences from Express](../differences-from-express/#buffer-return-values-are-sent-as-bytes).
+
+The full list: [Differences from Express](../differences-from-express/).

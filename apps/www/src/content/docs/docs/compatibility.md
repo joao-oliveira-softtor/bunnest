@@ -5,6 +5,38 @@ description: NestJS Bun compatibility table. Which Nest features and ecosystem p
 
 Every ✅ row has an integration test in `packages/platform/test` (WebSocket, Socket.IO and GraphQL rows: in `packages/ws/test`, `packages/socket.io/test` and `packages/graphql/test`) that boots a real Nest app on the adapter.
 
+## Conformance with the NestJS test suite
+
+1,124 of the 1,155 applicable test cases in NestJS 12.6.3's own `integration/` suite (97.3%) have a test here. The upstream suite is at <https://github.com/nestjs/nest/tree/v12.6.3/integration>.
+
+How it was counted: each `it` in `integration/*.spec.ts` that boots an app with an HTTP adapter or tests the adapter API is one case. The same scenario copied for express, fastify and node is counted once. A case is "applicable" when it tests something the adapter is responsible for.
+
+| Package | Applicable cases | With a test | Without a test |
+|---|---|---|---|
+| `@softtor/bunnest-platform` | 1,100 | 1,069 | 31 |
+| `@softtor/bunnest-socket.io` | 32 | 32 | 0 |
+| `@softtor/bunnest-ws` | 15 | 15 | 0 |
+| `@softtor/bunnest-graphql` | 8 | 8 | 0 |
+| Total | 1,155 | 1,124 | 31 |
+
+Not applicable (306 platform cases, 10 more for WebSocket):
+
+| Why | Cases |
+|---|---|
+| Tests dependency injection only; HTTP is just the trigger | 109 |
+| API or option that exists only in the Fastify or Node adapter | 103 |
+| Needs an external broker (Kafka, MQTT, NATS, Redis, RabbitMQ) | 60 |
+| Does not touch the HTTP adapter | 13 |
+| Asserts behavior contrary to Express, which this adapter follows | 9 |
+| Needs a real external database | 9 |
+| Limit of Bun | 3 |
+
+Nine of the 10 WebSocket cases need a gateway on its own port or an app with no HTTP server, and the WebSocket adapters serve on the HTTP port only; the tenth is a `verifyClient` case that expects a 401, which `@softtor/bunnest-ws` now refuses at startup.
+
+The 31 applicable cases without a test: `math-grpc` and `orders-grpc` need the gRPC packages, `sum-rpc-tls` was left out, and `disconnected-client` is ported for TCP only (the Redis, NATS, MQTT and RabbitMQ transports need their client packages).
+
+13 of the covered cases assert a different value from the official one, because Express, Bun or the test setup differs (for example a gateway test that raises `serve.shutdownTimeout`); the behavior differences are in [Differences from Express](../differences-from-express/).
+
 ## NestJS features
 
 | Feature | Status |

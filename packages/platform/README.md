@@ -39,6 +39,8 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 
 ## What works
 
+1,124 of the 1,155 applicable test cases in NestJS 12.6.3's own `integration/` suite (97.3%) have a test here; method and gaps: <https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#conformance-with-the-nestjs-test-suite>.
+
 ### NestJS features
 
 | Feature | Status |

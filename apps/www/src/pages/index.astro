@@ -1,6 +1,6 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card, CardGrid, Code } from '@astrojs/starlight/components';
 import BenchChart from '../components/BenchChart.astro';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -26,13 +26,13 @@ const jsonLd = JSON.stringify({
   frontmatter={{
     title: 'Run NestJS on Bun, natively',
     description:
-      'bunnest is a NestJS adapter for Bun. Run your Nest app on Bun.serve() with a one-line change: faster than Express and Fastify, no build step, full Nest compatibility.',
+      'bunnest is a NestJS adapter for Bun. Run your Nest app on Bun.serve() with a one-line change: faster than Express and Fastify in its published benchmarks, no build step, tested against NestJS\'s own integration suite.',
     template: 'splash',
     head: [{ tag: 'script', attrs: { type: 'application/ld+json' }, content: jsonLd }],
     hero: {
       title: 'NestJS on Bun, natively',
       tagline:
-        'A NestJS Bun adapter that runs your app straight on Bun.serve(). Swap one line, keep every controller, pipe, guard and filter, and drop the build step.',
+        'A NestJS Bun adapter that runs your app straight on Bun.serve(). Swap one line, keep your controllers, pipes, guards and filters, and drop the build step.',
       actions: [
         { text: 'Get started', link: `${base}/docs/getting-started/`, icon: 'right-arrow', variant: 'primary' },
         { text: 'View on GitHub', link: 'https://github.com/joao-oliveira-softtor/bunnest', icon: 'github', variant: 'minimal' },
@@ -41,6 +41,40 @@ const jsonLd = JSON.stringify({
   }}
 >
   <section>
+    <h2>Start in three commands</h2>
+    <Code code={'bunx @softtor/create-bunnest my-api\ncd my-api\nbun dev'} lang="bash" />
+    <p class="more">
+      Already have an app? Run <code>bun add @softtor/bunnest-platform</code> and pass <code>new BunAdapter()</code> to
+      <code>NestFactory.create()</code>. <a href={`${base}/docs/migrating-from-express/`}>Migration guide →</a>
+    </p>
+  </section>
+
+  <section>
+    <h2>Is it for you?</h2>
+    <p class="lede">A good fit:</p>
+    <ul>
+      <li>
+        A NestJS 12 app you want to run on Bun ≥ 1.4: REST, SSE, uploads, WebSocket, Socket.IO, GraphQL with Yoga or
+        Apollo.
+      </li>
+    </ul>
+    <p class="lede">Not a fit (yet):</p>
+    <ul>
+      <li>Running on Node. <a href={`${base}/docs/roadmap/`}>Not planned; use <code>@nestjs/platform-node</code></a>.</li>
+      <li>
+        GraphQL subscriptions over <code>graphql-ws</code>. <a href={`${base}/docs/graphql/#not-supported`}>Not supported</a>.
+      </li>
+      <li>
+        Stable HTTP/2: it is experimental in Bun. <a href={`${base}/docs/configuration/`}>Configuration</a>.
+      </li>
+      <li>
+        Fastify-only plugins such as Mercurius. <a href={`${base}/docs/compatibility/`}>Compatibility</a>.
+      </li>
+    </ul>
+    <p class="more"><a href={`${base}/docs/differences-from-express/`}>Differences from Express →</a></p>
+  </section>
+
+  <section>
     <h2>Why not just run Express on Bun?</h2>
     <p class="lede">
       You can, and it works. But every request pays for a Node compatibility layer. Going straight to Bun's native
@@ -48,7 +82,9 @@ const jsonLd = JSON.stringify({
     </p>
     <CardGrid>
       <Card title="Faster than Express and Fastify" icon="rocket">
-        Same app, same runtime, same machine: more requests per second on both JSON reads and JSON writes.
+        Same app, same runtime, same machine: more requests per second on both JSON reads and JSON writes, in the
+        <a href={`${base}/docs/benchmarks/`}>published benchmarks</a>; <code>@nestjs/platform-node</code> is not
+        measured yet.
       </Card>
       <Card title="One-line migration" icon="approve-check">
         Pass <code>new BunAdapter()</code> to <code>NestFactory.create()</code>. Controllers, pipes, guards, filters,
@@ -90,7 +126,15 @@ const jsonLd = JSON.stringify({
       </Card>
       <Card title="Streaming" icon="forward-slash">
         Server-Sent Events with disconnect detection, <code>StreamableFile</code>, manual <code>res.write()</code>,
-        zero-copy file sends.
+        zero-copy file sends, <code>res.sendFile()</code> byte ranges.
+      </Card>
+      <Card title="Tested against Nest's own suite" icon="approve-check">
+        1,124 of the 1,155 applicable test cases in NestJS 12.6.3's own <code>integration/</code> suite (97.3%).
+        <a href={`${base}/docs/compatibility/#conformance-with-the-nestjs-test-suite`}>Details</a>.
+      </Card>
+      <Card title="Uploads, WebSockets, GraphQL" icon="puzzle">
+        <code>FileInterceptor</code> and friends, <code>@softtor/bunnest-ws</code>,
+        <code>@softtor/bunnest-socket.io</code> and <code>@softtor/bunnest-graphql</code>.
       </Card>
       <Card title="Static files and views" icon="open-book">
         <code>useStaticAssets</code> with ETag, Last-Modified and 304; <code>ejs</code>, <code>hbs</code>,
@@ -101,7 +145,7 @@ const jsonLd = JSON.stringify({
         timeout, <code>forceCloseConnections</code>, unix sockets.
       </Card>
     </CardGrid>
-    <p class="more"><a href={`${base}/docs/compatibility/`}>Full compatibility table →</a></p>
+    <p class="more"><a href={`${base}/docs/compatibility/`}>Compatibility table →</a></p>
   </section>
 
 </StarlightPage>
