@@ -11,7 +11,7 @@ description: What is planned for bunnest after the HTTP adapter.
 
 - Make `--adapter bun` the default in `@softtor/create-bunnest` once multipart lands.
 - Backpressure on the streaming path (respect `ReadableStream` `desiredSize`).
-- `@nestjs/graphql` compatibility pass (`@nestjs/serve-static` is covered; it still needs `express` installed).
+- A supported GraphQL driver: today the stock Yoga and Apollo drivers refuse the `bun` platform and only a driver subclass works (see [Compatibility](../compatibility/#graphql)).
 - HTTP/2 when `Bun.serve` exposes it.
 
 ## Not planned
