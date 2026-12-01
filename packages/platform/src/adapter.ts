@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   HttpStatus,
   Logger,
   PayloadTooLargeException,
@@ -13,6 +14,7 @@ import type { VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 import { LegacyRouteConverter, RouterMethodFactory } from '@nestjs/core/internal';
 import type { Server } from 'bun';
+import { STATUS_CODES } from 'node:http';
 import cors from 'cors';
 import { pathToRegexp } from 'path-to-regexp';
 import { createBodyParser, type BodyParserOptions, type ParserType } from './body-parser.js';
@@ -346,12 +348,24 @@ export class BunAdapter extends AbstractHttpAdapter<BunHttpServer, BunRequest, B
   }
 
   override mapException(error: unknown): unknown {
-    if (error instanceof SyntaxError || error instanceof URIError) {
-      return new BadRequestException(error.message);
+    const e = error as { status?: number; statusCode?: number; expose?: boolean };
+    if ((error instanceof SyntaxError || error instanceof URIError) && e.status === 400) {
+      return new BadRequestException(error.message, { cause: error });
     }
-    const status = (error as { status?: number })?.status;
-    if (status === 413) return new PayloadTooLargeException((error as Error).message);
-    if (status === 415) return new UnsupportedMediaTypeException((error as Error).message);
+    if (e?.status === 413) return new PayloadTooLargeException((error as Error).message);
+    if (e?.status === 415) return new UnsupportedMediaTypeException((error as Error).message);
+    if (
+      error instanceof Error &&
+      typeof e.expose === 'boolean' &&
+      typeof e.statusCode === 'number' &&
+      e.status === e.statusCode &&
+      e.statusCode < 500
+    ) {
+      const message = e.expose
+        ? error.message
+        : (STATUS_CODES[e.statusCode] ?? 'Internal server error');
+      return new HttpException(message, e.statusCode, { cause: error });
+    }
     return error;
   }
 

@@ -112,6 +112,7 @@ export class Router {
           try {
             matched = layer.matcher(path);
           } catch (decodeError) {
+            if (decodeError instanceof URIError) (decodeError as { status?: number }).status = 400;
             return next(decodeError);
           }
           if (!matched) continue;
