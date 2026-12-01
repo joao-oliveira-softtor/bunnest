@@ -98,7 +98,7 @@ describe('backpressure on streamed responses', () => {
           r.on('close', () => resolve({ status: r.statusCode!, text, complete: r.complete }));
         });
         req.on('error', (err) => {
-          if (!req.res) reject(err);
+          if (!(req as { res?: unknown }).res) reject(err);
         });
       },
     );

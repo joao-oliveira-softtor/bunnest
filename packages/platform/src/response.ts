@@ -195,7 +195,7 @@ export class BunResponse extends Writable {
           if (!this.destroyed) this.destroy();
         },
       },
-      { highWaterMark: STREAM_HWM, size: (chunk) => chunk.byteLength },
+      { highWaterMark: STREAM_HWM, size: (chunk) => chunk!.byteLength },
     );
     this.commit(this.isBodyless() ? null : stream);
   }
