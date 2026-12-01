@@ -107,7 +107,9 @@ describe('mapException (as @nestjs/platform-express)', () => {
   });
 
   it('leaves an http-errors 5xx unmapped, so the filter does not see it', async () => {
-    expect((await filtered.fetch('/http5xx')).status).not.toBe(499);
+    const res = await filtered.fetch('/http5xx');
+    expect(res.status).not.toBe(499);
+    expect(res.status).toBe(503);
   });
 
   it('keeps answering 413 Payload Too Large with the Nest error name', async () => {
