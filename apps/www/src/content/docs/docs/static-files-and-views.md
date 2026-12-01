@@ -26,6 +26,8 @@ Files are served with `Bun.file()` (zero-copy), with `Content-Type` inferred fro
 
 Path traversal (`..`) and null bytes are rejected before touching the filesystem.
 
+A symlink inside the static root that points outside it is followed and served. Express does the same. Keep symlinks out of public folders, or resolve the path with `realpath` in a guard before serving.
+
 As with Express, `useStaticAssets` needs the directory as its first argument; calling it with only an options object throws `TypeError: root path must be a string`.
 
 ## Sending one file

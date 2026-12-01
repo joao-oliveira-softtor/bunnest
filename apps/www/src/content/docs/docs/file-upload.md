@@ -67,6 +67,8 @@ new BunAdapter({ serve: { maxRequestBodySize: 512 * 1024 * 1024, idleTimeout: 25
 
 See [Configuration](../configuration/).
 
+A cut upload (a `Content-Length` larger than what arrives, or a chunked body that never ends) can leave a partial file behind with `diskStorage`. Express with multer does the same. Clean the destination folder, or write to a temporary folder that you sweep on a schedule.
+
 ## Without multer
 
 `req.native.formData()` is faster and needs no interceptor, but it reads everything into memory. Turn the body parser off or leave the body unread, as in [Body parsing](../body-parsing/#turning-parsing-off).
