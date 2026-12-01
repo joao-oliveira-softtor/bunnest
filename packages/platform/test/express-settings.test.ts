@@ -40,7 +40,7 @@ describe('app.set trust proxy', () => {
       adapter: { trustProxy: true },
       configure: (app) => app.disable('trust proxy'),
     });
-    expect((await t.json<Echo>('/echo', { headers: chain })).body.ip).not.toBe('203.0.113.7');
+    expect((await t.json<Echo>('/echo', { headers: chain })).body.ip).toMatch(/127\.0\.0\.1|::1/);
   });
 
   test('a name list is compiled', async () => {
