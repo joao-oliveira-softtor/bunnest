@@ -124,7 +124,15 @@ export class Router {
   use(path: string, handler: ErrorRequestHandler): this;
   use(...handlers: AnyHandler[]): this;
   use(path: string, ...handlers: AnyHandler[]): this;
+  use(paths: string[], ...handlers: AnyHandler[]): this;
   use(...args: unknown[]): this {
+    // Express mounts a list of paths as one layer; here each path gets its own, so a request that
+    // matches two overlapping paths of the list runs the handler twice.
+    if (Array.isArray(args[0])) {
+      const paths = args.shift() as string[];
+      for (const path of paths) this.use(path, ...(args as AnyHandler[]));
+      return this;
+    }
     const path = typeof args[0] === 'string' ? (args.shift() as string) : null;
     for (const handler of args as AnyHandler[]) this.add(null, path, handler, false);
     return this;
