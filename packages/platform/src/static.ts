@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import type { RequestHandler } from './router.js';
-import { sendStat, toSeconds } from './send.js';
+import { type SendOptions, sendStat, toSeconds } from './send.js';
 
 export interface StaticOptions {
   /** URL prefix the files are mounted under, e.g. `/public`. */
@@ -29,83 +29,154 @@ export interface StaticOptions {
   acceptRanges?: boolean;
 }
 
+type Req = Parameters<RequestHandler>[0];
+type Res = Parameters<RequestHandler>[1];
+type Next = Parameters<RequestHandler>[2];
+
+/** `serveStatic` options normalized once, at mount time. */
+interface StaticConfig {
+  rootDir: string;
+  prefix: string | null;
+  index: string | false;
+  fallthrough: boolean;
+  redirect: boolean;
+  dotfiles: 'allow' | 'deny' | 'ignore';
+  extensions: string[];
+  setHeaders: StaticOptions['setHeaders'];
+  sendOptions: SendOptions;
+}
+
 /** Serves a directory with `Bun.file()`; a small `serve-static` for the Bun adapter. */
 export function serveStatic(root: string, options: StaticOptions = {}): RequestHandler {
-  const rootDir = resolve(root);
-  const prefix = normalizePrefix(options.prefix);
-  const index = options.index === undefined ? 'index.html' : options.index;
-  const fallthrough = options.fallthrough ?? true;
-  const redirect = options.redirect ?? true;
-  const useEtag = options.etag ?? true;
-  const useLastModified = options.lastModified ?? true;
-  const dotfiles = options.dotfiles ?? 'ignore';
+  const config = normalizeOptions(root, options);
   toSeconds(options.maxAge); // reject an invalid maxAge when mounting, not on the first request
 
   return async function staticHandler(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    return handle(req, res, next, config);
+  };
+}
 
-    let pathname = req.path;
-    if (prefix) {
-      if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) return next();
-      pathname = pathname.slice(prefix.length) || '/';
-    }
-
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(pathname);
-    } catch {
-      return fallthrough ? next() : res.status(400).type('txt').send('Bad Request');
-    }
-    if (decoded.includes('\0'))
-      return fallthrough ? next() : res.status(400).type('txt').send('Bad Request');
-
-    const segments = decoded.split('/');
-    if (dotfiles !== 'allow' && segments.some((s) => s.length > 1 && s.startsWith('.'))) {
-      if (dotfiles === 'deny') return res.status(403).type('txt').send('Forbidden');
-      return next();
-    }
-
-    // Separate from sendFile's checks: static falls through with next(); sendFile raises errors and checks the absolute path.
-    let filePath = normalize(join(rootDir, decoded));
-    if (filePath !== rootDir && !filePath.startsWith(rootDir + sep)) return next();
-
-    let info = await statSafe(filePath);
-    if (!info && !extname(filePath) && !decoded.endsWith('/')) {
-      for (const ext of options.extensions ?? []) {
-        const candidate = `${filePath}.${ext}`;
-        const found = await statSafe(candidate);
-        if (found && !found.isDirectory()) {
-          filePath = candidate;
-          info = found;
-          break;
-        }
-      }
-    }
-    if (info?.isDirectory()) {
-      if (!index) return next();
-      if (redirect && !req.path.endsWith('/')) {
-        return res.redirect(
-          301,
-          `${req.path.replace(/^\/{2,}/, '/')}/${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`,
-        );
-      }
-      filePath = join(filePath, index);
-      info = await statSafe(filePath);
-    }
-    if (!info || !info.isFile()) {
-      return fallthrough ? next() : res.status(404).type('txt').send('Not Found');
-    }
-
-    options.setHeaders?.(res, filePath, info);
-    const sent = sendStat(req, res, filePath, info, {
-      etag: useEtag,
-      lastModified: useLastModified,
+function normalizeOptions(root: string, options: StaticOptions): StaticConfig {
+  return {
+    rootDir: resolve(root),
+    prefix: normalizePrefix(options.prefix),
+    index: options.index === undefined ? 'index.html' : options.index,
+    fallthrough: options.fallthrough ?? true,
+    redirect: options.redirect ?? true,
+    dotfiles: options.dotfiles ?? 'ignore',
+    extensions: options.extensions ?? [],
+    setHeaders: options.setHeaders,
+    sendOptions: {
+      etag: options.etag ?? true,
+      lastModified: options.lastModified ?? true,
       acceptRanges: options.acceptRanges,
       maxAge: options.maxAge,
       immutable: options.immutable,
-    });
-    if (!sent) res.status(416).end();
+    },
   };
+}
+
+/** Maps the request to a path inside the root, or answers/falls through. */
+async function handle(req: Req, res: Res, next: Next, config: StaticConfig) {
+  const pathname = stripPrefix(req.path, config.prefix);
+  if (pathname === null) return next();
+
+  const decoded = decodePath(pathname);
+  if (decoded === null) {
+    return config.fallthrough ? next() : res.status(400).type('txt').send('Bad Request');
+  }
+
+  const dotfile = dotfileVerdict(decoded, config.dotfiles);
+  if (dotfile) return dotfile === 'deny' ? res.status(403).type('txt').send('Forbidden') : next();
+
+  // Separate from sendFile's checks: static falls through with next(); sendFile raises errors and checks the absolute path.
+  const filePath = normalize(join(config.rootDir, decoded));
+  if (filePath !== config.rootDir && !filePath.startsWith(config.rootDir + sep)) return next();
+
+  return lookup(req, res, next, config, decoded, filePath);
+}
+
+/** Stats the path, trying extensions, then sends the file, redirects a directory or falls through. */
+async function lookup(
+  req: Req,
+  res: Res,
+  next: Next,
+  config: StaticConfig,
+  decoded: string,
+  filePath: string,
+) {
+  let info = await statSafe(filePath);
+  if (!info) {
+    const found = await tryExtensions(filePath, decoded, config.extensions);
+    if (found) {
+      filePath = found.path;
+      info = found.info;
+    }
+  }
+  if (info?.isDirectory()) return serveDirectory(req, res, next, config, filePath);
+  return respond(req, res, next, config, filePath, info);
+}
+
+async function serveDirectory(req: Req, res: Res, next: Next, config: StaticConfig, dir: string) {
+  if (!config.index) return next();
+  if (config.redirect && !req.path.endsWith('/')) {
+    return res.redirect(
+      301,
+      `${req.path.replace(/^\/{2,}/, '/')}/${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`,
+    );
+  }
+  const filePath = join(dir, config.index);
+  return respond(req, res, next, config, filePath, await statSafe(filePath));
+}
+
+function respond(
+  req: Req,
+  res: Res,
+  next: Next,
+  config: StaticConfig,
+  filePath: string,
+  info: Stats | null,
+) {
+  if (!info || !info.isFile()) {
+    return config.fallthrough ? next() : res.status(404).type('txt').send('Not Found');
+  }
+  config.setHeaders?.(res, filePath, info);
+  if (!sendStat(req, res, filePath, info, config.sendOptions)) res.status(416).end();
+}
+
+/** The path under the mount prefix, or null when the request is outside it. */
+function stripPrefix(path: string, prefix: string | null): string | null {
+  if (!prefix) return path;
+  if (path !== prefix && !path.startsWith(`${prefix}/`)) return null;
+  return path.slice(prefix.length) || '/';
+}
+
+/** Null when the path is not valid percent-encoding or holds a NUL byte. */
+function decodePath(pathname: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  return decoded.includes('\0') ? null : decoded;
+}
+
+function dotfileVerdict(decoded: string, dotfiles: StaticConfig['dotfiles']) {
+  if (dotfiles === 'allow') return null;
+  return decoded.split('/').some((s) => s.length > 1 && s.startsWith('.')) ? dotfiles : null;
+}
+
+/** For `/about` when only `about.html` exists: the first extension that yields a file. */
+async function tryExtensions(filePath: string, decoded: string, extensions: string[]) {
+  if (extname(filePath) || decoded.endsWith('/')) return null;
+  for (const ext of extensions) {
+    const path = `${filePath}.${ext}`;
+    const info = await statSafe(path);
+    if (info && !info.isDirectory()) return { path, info };
+  }
+  return null;
 }
 
 function normalizePrefix(prefix?: string): string | null {
