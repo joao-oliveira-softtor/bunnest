@@ -117,6 +117,8 @@ const OPTION_CASES: Record<string, [string, string, CookieSerializeOptions]> = {
   priority: ['a', 'v', { priority: 'bogus' as never }],
   expires: ['a', 'v', { expires: new Date('x') }],
   maxAge: ['a', 'v', { maxAge: Infinity }],
+  maxAgeString: ['a', 'v', { maxAge: '5000' as never }],
+  maxAgeNull: ['a', 'v', { maxAge: null as never }],
   sameSiteUpper: ['a', 'v', { sameSite: 'LAX' as never }],
   priorityUpper: ['a', 'v', { priority: 'HIGH' as never }],
 };
@@ -396,6 +398,21 @@ describe('Cookies (express)', () => {
           expect(res.headers.getSetCookie()).toEqual([]);
         },
       );
+
+      it('should coerce a string maxAge as Express does', async () => {
+        const res = await t.fetch('/set-option?case=maxAgeString');
+        expect(res.status).toBe(200);
+        const [cookie] = res.headers.getSetCookie();
+        expect(cookie).toContain('Max-Age=5');
+        const expires = /Expires=([^;]+)/.exec(cookie!)?.[1];
+        expect(Number.isNaN(new Date(expires!).getTime())).toBe(false);
+      });
+
+      it('should set neither Max-Age nor Expires for maxAge null', async () => {
+        const res = await t.fetch('/set-option?case=maxAgeNull');
+        expect(res.status).toBe(200);
+        expect(res.headers.getSetCookie()).toEqual(['a=v; Path=/']);
+      });
 
       it('should normalize the casing of sameSite and priority like cookie@0.7.2', async () => {
         const a = await t.fetch('/set-option?case=sameSiteUpper');

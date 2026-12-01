@@ -578,9 +578,12 @@ export class BunResponse extends Writable {
   cookie(name: string, value: string | object, options: CookieOptions = {}): this {
     const val = typeof value === 'object' ? `j:${JSON.stringify(value)}` : String(value);
     const opts = { ...options };
-    if (opts.maxAge !== undefined && opts.expires === undefined) {
-      opts.expires = new Date(Date.now() + opts.maxAge);
-      opts.maxAge = Math.floor(opts.maxAge / 1000);
+    if (opts.maxAge != null && opts.expires === undefined) {
+      const maxAge = opts.maxAge - 0; // Express coerces numeric strings
+      if (!isNaN(maxAge)) {
+        opts.expires = new Date(Date.now() + maxAge);
+        opts.maxAge = Math.floor(maxAge / 1000);
+      }
     }
     return this.appendHeader('Set-Cookie', serializeCookie(name, val, opts));
   }
