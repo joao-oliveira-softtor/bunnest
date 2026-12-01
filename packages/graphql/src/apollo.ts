@@ -65,6 +65,8 @@ async function handle(
     res.send(r.body.string);
     return;
   }
+  // Chunked bodies only come from incremental delivery (@defer), which needs graphql 17: outside
+  // the supported peer range, so this path is not exercised by tests.
   for await (const chunk of r.body.asyncIterator) res.write(chunk);
   res.end();
 }
