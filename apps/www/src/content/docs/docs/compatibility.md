@@ -41,6 +41,12 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | `app.set('query parser', 'simple' \| 'extended' \| false \| fn)` (`'extended'` needs `qs`) | ✅ |
 | `app.set('strict routing', true)` and `app.set('case sensitive routing', true)`, before routes are registered | ✅ |
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
+| `@Controller({ host })` with `@HostParam()` (port ignored, as in Express) | ✅ |
+| `HttpAdapterHost` (`getType()` is `'bun'`; raw routes on `httpAdapter`) | ✅ |
+| Hybrid apps: `connectMicroservice()` (TCP transport) next to HTTP | ✅ |
+| Request-scoped and `durable` providers (`ContextIdFactory` strategies) | ✅ |
+| `LazyModuleLoader` | ✅ |
+| `enableShutdownHooks()`: a signal runs `onApplicationShutdown(signal)` and closes the server | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](../websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](../websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
 | Multipart via `@UploadedFile()` and `FileInterceptor` & co. (install `multer`) | ✅ |
@@ -50,7 +56,7 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 
 | Package | Status |
 |---|---|
-| `@nestjs/testing` | ✅ `createNestApplication(new BunAdapter())` |
+| `@nestjs/testing` | ✅ `createNestApplication(new BunAdapter())`, `overrideProvider()` |
 | `@nestjs/swagger` | ✅ UI, JSON, YAML and assets |
 | `@nestjs/throttler` | ✅ `ThrottlerGuard`, `X-RateLimit-*` / `Retry-After` headers, `@SkipThrottle()` |
 | `@nestjs/terminus` | ✅ `@HealthCheck()`: 200 when up, 503 with details when down |
@@ -58,10 +64,48 @@ Every ✅ row has an integration test in `packages/platform/test` that boots a r
 | `helmet` | ✅ `app.use(helmet())` |
 | `cookie-parser` | ✅ `app.use(cookieParser(secret))`, `req.cookies` / `req.signedCookies` |
 | `cors` | ✅ used internally |
+| `@nestjs/cache-manager` | ✅ `CacheInterceptor`: GET cached, other methods not |
+| `@nestjs/microservices` | ✅ TCP transport in a hybrid app (other transports untested) |
+| `compression` | ✅ `app.use(compression())`: gzip over the threshold, streamed `res.write()` bodies |
+| `express-session` | ⚠️ broken for now: `BunResponse` has no `_implicitHeader()` and its buffered `end()` skips `writeHead()`, so the session's `Set-Cookie` never goes out |
+| `@nestjs/graphql` | ⚠️ the stock `YogaDriver` and `ApolloDriver` refuse the `bun` platform; a small driver subclass works, unofficially ([GraphQL](#graphql)). Mercurius ❌ (Fastify plugin) |
 | `@nestjs/serve-static` | ⚠️ works, SPA fallback included, but the module loads `express` (`express.static`) for this adapter, so `express` must be installed; without it, use `useStaticAssets` |
 | `@nestjs/platform-socket.io`, `@nestjs/platform-ws` | ❌ attach to a Node server (the adapter logs a warning when one does); use `BunWsAdapter` from `@softtor/bunnest-ws` and `BunIoAdapter` from `@softtor/bunnest-socket.io` instead |
 | `supertest` | ❌ use `adapter.fetch()` |
 | `multer` / `@nestjs/platform-express` interceptors | ✅ same interceptors from `@softtor/bunnest-platform` |
 | Arbitrary Express middleware | ⚠️ see [Differences from Express](../differences-from-express/) |
+
+## GraphQL
+
+`YogaDriver` (`@graphql-yoga/nestjs`) and `ApolloDriver` (`@nestjs/apollo`) only accept the `express`, `fastify` and `node` platforms. A driver subclass that mounts Yoga on the adapter's router through its Fetch API entry point works without any Express emulation:
+
+```ts
+import { YogaDriver, type YogaDriverConfig } from '@graphql-yoga/nestjs';
+
+export class BunYogaDriver extends YogaDriver {
+  override async start(options: YogaDriverConfig) {
+    const { conditionalSchema, ...rest } = options as any;
+    const yoga = this.createYogaServer(conditionalSchema, rest);
+    this.httpAdapterHost.httpAdapter.all(yoga.graphqlEndpoint, (req: any, res: any, next: any) =>
+      (async () => {
+        // the JSON body parser already read the request body: rebuild the Request from req.body
+        const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+        const request = new Request(req.native.url, {
+          method: req.method,
+          headers: req.native.headers,
+          body: hasBody ? JSON.stringify(req.body) : undefined,
+        });
+        const r = await yoga.fetch(request, { req, res });
+        r.headers.forEach((value, name) => res.setHeader(name, value));
+        res.status(r.status).send(Buffer.from(await r.arrayBuffer()));
+      })().catch(next),
+    );
+  }
+}
+
+// GraphQLModule.forRoot<YogaDriverConfig>({ driver: BunYogaDriver, autoSchemaFile: true })
+```
+
+It overrides an internal method of the driver, so a new driver release can break it. Apollo works the same way by overriding `ApolloDriver.registerServer()` with `ApolloServer.executeHTTPGraphQLRequest()`; see `packages/platform/test/graphql.test.ts`. Only queries over POST are tested: no subscriptions, no incremental delivery.
 
 Found something missing? [Open an issue](https://github.com/joao-oliveira-softtor/bunnest/issues) with a minimal controller.

@@ -75,6 +75,12 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `app.set('query parser', 'simple' \| 'extended' \| false \| fn)` (`'extended'` needs `qs`) | ✅ |
 | `app.set('strict routing', true)` and `app.set('case sensitive routing', true)`, before routes are registered | ✅ |
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
+| `@Controller({ host })` with `@HostParam()` (port ignored, as in Express) | ✅ |
+| `HttpAdapterHost` (`getType()` is `'bun'`; raw routes on `httpAdapter`) | ✅ |
+| Hybrid apps: `connectMicroservice()` (TCP transport) next to HTTP | ✅ |
+| Request-scoped and `durable` providers (`ContextIdFactory` strategies) | ✅ |
+| `LazyModuleLoader` | ✅ |
+| `enableShutdownHooks()`: a signal runs `onApplicationShutdown(signal)` and closes the server | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
 | Multipart via `@UploadedFile()` and `FileInterceptor` & co. (install `multer`) | ✅ |
@@ -84,7 +90,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 
 | Package | Status |
 |---|---|
-| `@nestjs/testing` | ✅ `createNestApplication(new BunAdapter())` |
+| `@nestjs/testing` | ✅ `createNestApplication(new BunAdapter())`, `overrideProvider()` |
 | `@nestjs/swagger` | ✅ UI, JSON, YAML and assets |
 | `@nestjs/throttler` | ✅ `ThrottlerGuard`, `X-RateLimit-*` / `Retry-After` headers, `@SkipThrottle()` |
 | `@nestjs/terminus` | ✅ `@HealthCheck()`: 200 when up, 503 with details when down |
@@ -92,6 +98,11 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `helmet` | ✅ `app.use(helmet())` |
 | `cookie-parser` | ✅ `app.use(cookieParser(secret))`, `req.cookies` / `req.signedCookies` |
 | `cors` | ✅ used internally |
+| `@nestjs/cache-manager` | ✅ `CacheInterceptor`: GET cached, other methods not |
+| `@nestjs/microservices` | ✅ TCP transport in a hybrid app (other transports untested) |
+| `compression` | ✅ `app.use(compression())`: gzip over the threshold, streamed `res.write()` bodies |
+| `express-session` | ⚠️ broken for now: `BunResponse` has no `_implicitHeader()` and its buffered `end()` skips `writeHead()`, so the session's `Set-Cookie` never goes out |
+| `@nestjs/graphql` | ⚠️ the stock `YogaDriver` and `ApolloDriver` refuse the `bun` platform; a small driver subclass works, unofficially ([GraphQL](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#graphql)). Mercurius ❌ (Fastify plugin) |
 | `@nestjs/serve-static` | ⚠️ works, SPA fallback included, but the module loads `express` (`express.static`) for this adapter, so `express` must be installed; without it, use `useStaticAssets` |
 | `@nestjs/platform-socket.io`, `@nestjs/platform-ws` | ❌ attach to a Node server (the adapter logs a warning when one does); use `BunWsAdapter` from `@softtor/bunnest-ws` and `BunIoAdapter` from `@softtor/bunnest-socket.io` instead |
 | `supertest` | ❌ use `adapter.fetch()` |
