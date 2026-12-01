@@ -29,9 +29,8 @@ class BunYogaDriver extends YogaDriver {
           body: get ? undefined : JSON.stringify(req.body),
         });
         const r = await yoga.fetch(request, { req, res });
-        r.headers.forEach((v: string, k: string) => res.setHeader(k, v));
-        res.status(r.status);
-        res.send(Buffer.from(await r.arrayBuffer()));
+        r.headers.forEach((value, name) => res.setHeader(name, value));
+        res.status(r.status).send(Buffer.from(await r.arrayBuffer()));
       })().catch(next),
     );
   }
