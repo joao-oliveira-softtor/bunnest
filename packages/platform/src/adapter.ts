@@ -219,57 +219,41 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   override initHttpServer(options: NestApplicationOptions): void {
     const serve: BunServeOptions = { ...this.adapterOptions.serve };
-    if (options?.httpsOptions) {
-      const https = options.httpsOptions as Record<string, unknown>;
-      const tls: Record<string, unknown> = {};
-      const ignored: string[] = [];
-      for (const [name, value] of Object.entries(https)) {
-        if (value === undefined) continue;
-        if (BUN_TLS_OPTIONS.has(name)) tls[name] = value;
-        else ignored.push(name);
-      }
-      if (ignored.length) {
-        this.logger.warn(`httpsOptions ignored, Bun's TLS does not support: ${ignored.join(', ')}`);
-      }
-      // A per-hostname TLS list in `serve.tls` wins untouched.
-      if (!Array.isArray(serve.tls)) serve.tls = { ...tls, ...serve.tls } as BunServeOptions['tls'];
-    }
-    // Bun.serve silently boots plain HTTP when a key or cert is missing or empty (e.g. only
-    // `pfx`), while BunHttpServer reports https for any truthy `tls`.
-    if (serve.tls) {
-      const present = (v: unknown) =>
-        [v].flat().some((x) => x && (x as { length?: number }).length !== 0);
-      const items = (Array.isArray(serve.tls) ? serve.tls : [serve.tls]) as Record<
-        string,
-        unknown
-      >[];
-      if (
-        !items.length ||
-        !items.every(
-          (i) =>
-            (present(i?.key) || present(i?.keyFile)) && (present(i?.cert) || present(i?.certFile)),
-        )
-      ) {
-        throw new Error('httpsOptions needs both key and cert: Bun does not support pfx.');
-      }
-    }
+    if (options?.httpsOptions) this.mergeHttpsOptions(serve, options.httpsOptions);
+    assertTlsHasKeyAndCert(serve);
     this.httpServer = new BunHttpServer(this.fetch, serve);
-    // Nest's ws and Socket.IO adapters wait for Node's 'upgrade' event, which Bun.serve never
-    // emits: without this, their gateways boot fine and every client fails with no server log.
-    const warnOnUpgrade = (event: string | symbol) => {
-      if (event !== 'upgrade') return;
-      this.httpServer.off('newListener', warnOnUpgrade);
-      this.logger.warn(
-        "A WebSocket adapter is listening for Node's 'upgrade' event, which BunAdapter never emits, " +
-          'so its gateways will not accept connections. Use BunWsAdapter from @softtor/bunnest-ws instead of ' +
-          '@nestjs/platform-ws, and BunIoAdapter from @softtor/bunnest-socket.io instead of the IoAdapter of ' +
-          '@nestjs/platform-socket.io: https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/',
-      );
-    };
-    this.httpServer.on('newListener', warnOnUpgrade);
+    this.httpServer.on('newListener', this.warnOnUpgrade);
     this.forceCloseConnections = !!options?.forceCloseConnections;
     this.return503OnClosing = !!options?.return503OnClosing;
   }
+
+  private mergeHttpsOptions(serve: BunServeOptions, httpsOptions: object): void {
+    const tls: Record<string, unknown> = {};
+    const ignored: string[] = [];
+    for (const [name, value] of Object.entries(httpsOptions)) {
+      if (value === undefined) continue;
+      if (BUN_TLS_OPTIONS.has(name)) tls[name] = value;
+      else ignored.push(name);
+    }
+    if (ignored.length) {
+      this.logger.warn(`httpsOptions ignored, Bun's TLS does not support: ${ignored.join(', ')}`);
+    }
+    // A per-hostname TLS list in `serve.tls` wins untouched.
+    if (!Array.isArray(serve.tls)) serve.tls = { ...tls, ...serve.tls } as BunServeOptions['tls'];
+  }
+
+  // Nest's ws and Socket.IO adapters wait for Node's 'upgrade' event, which Bun.serve never
+  // emits: without this, their gateways boot fine and every client fails with no server log.
+  private warnOnUpgrade = (event: string | symbol): void => {
+    if (event !== 'upgrade') return;
+    this.httpServer.off('newListener', this.warnOnUpgrade);
+    this.logger.warn(
+      "A WebSocket adapter is listening for Node's 'upgrade' event, which BunAdapter never emits, " +
+        'so its gateways will not accept connections. Use BunWsAdapter from @softtor/bunnest-ws instead of ' +
+        '@nestjs/platform-ws, and BunIoAdapter from @softtor/bunnest-socket.io instead of the IoAdapter of ' +
+        '@nestjs/platform-socket.io: https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/',
+    );
+  };
 
   override listen(port: string | number, callback?: () => void): void;
   override listen(port: string | number, hostname: string, callback?: () => void): void;
@@ -319,20 +303,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // ---- Response helpers ------------------------------------------------------------
 
-  override reply(response: BunResponse, body: unknown, statusCode?: number): unknown {
-    if (!isNil(statusCode)) response.status(statusCode);
-    if (isNil(body)) return response.send();
-
-    if (body instanceof StreamableFile) return this.replyStream(response, body);
-
-    let payload = body;
-    // json() would serialize every enumerable property of an Error (e.g. an HTTP client's config)
-    if (body instanceof Error && response.statusCode >= HttpStatus.BAD_REQUEST) {
-      payload = {
-        statusCode: response.statusCode,
-        message: STATUS_CODES[response.statusCode] ?? 'Error',
-      };
-    }
+  private fixErrorContentType(response: BunResponse, payload: unknown, statusCode?: number): void {
     const contentType = response.getHeader('Content-Type');
     const bodyStatus = (payload as { statusCode?: number })?.statusCode;
     if (
@@ -346,6 +317,16 @@ export class BunAdapter extends AbstractHttpAdapter<
       );
       response.setHeader('Content-Type', 'application/json');
     }
+  }
+
+  override reply(response: BunResponse, body: unknown, statusCode?: number): unknown {
+    if (!isNil(statusCode)) response.status(statusCode);
+    if (isNil(body)) return response.send();
+
+    if (body instanceof StreamableFile) return this.replyStream(response, body);
+
+    const payload = errorBodyFor(response, body);
+    this.fixErrorContentType(response, payload, statusCode);
     if (Buffer.isBuffer(payload) || payload instanceof Uint8Array) return response.send(payload);
     return isObject(payload) ? response.json(payload) : response.send(String(payload));
   }
@@ -526,15 +507,7 @@ export class BunAdapter extends AbstractHttpAdapter<
         return this.setViewEngine(value[0] as ViewEngineOption);
       case 'strict routing':
       case 'case sensitive routing':
-        this.settings.set(key, value[0]);
-        // Layers already added keep the old flags, so a late change would mix both behaviors.
-        if (this.router.hasPathLayers) {
-          this.logger.warn(
-            `app.set('${key}') has no effect after routes are registered; set it before app.init() or app.listen()`,
-          );
-        } else if (key === 'strict routing') this.router.strict = !!value[0];
-        else this.router.caseSensitive = !!value[0];
-        return this;
+        return this.setRoutingOption(key, value[0]);
       case 'trust proxy':
         this.settings.set(key, value[0]);
         this.trustProxy = compileTrust(value[0]);
@@ -553,6 +526,18 @@ export class BunAdapter extends AbstractHttpAdapter<
         }
         return this;
     }
+  }
+
+  private setRoutingOption(key: string, value: unknown): this {
+    this.settings.set(key, value);
+    // Layers already added keep the old flags, so a late change would mix both behaviors.
+    if (this.router.hasPathLayers) {
+      this.logger.warn(
+        `app.set('${key}') has no effect after routes are registered; set it before app.init() or app.listen()`,
+      );
+    } else if (key === 'strict routing') this.router.strict = !!value;
+    else this.router.caseSensitive = !!value;
+    return this;
   }
 
   enable(key: string): this {
@@ -581,17 +566,12 @@ export class BunAdapter extends AbstractHttpAdapter<
     if ((error instanceof SyntaxError || error instanceof URIError) && e.status === 400) {
       return new BadRequestException(error.message, { cause: error });
     }
-    if (
-      error instanceof Error &&
-      typeof e.expose === 'boolean' &&
-      typeof e.statusCode === 'number' &&
-      e.status === e.statusCode &&
-      e.statusCode < 500
-    ) {
-      const message = e.expose
+    if (isExposableHttpError(error, e)) {
+      const { statusCode } = error;
+      const message = error.expose
         ? error.message
-        : (STATUS_CODES[e.statusCode] ?? 'Internal server error');
-      return new HttpException(message, e.statusCode, { cause: error });
+        : (STATUS_CODES[statusCode] ?? 'Internal server error');
+      return new HttpException(message, statusCode, { cause: error });
     }
     return error;
   }
@@ -671,6 +651,47 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   private normalizePrefix(prefix?: string): string {
     return prefix ? stripEndSlash(addLeadingSlash(prefix)) : '';
+  }
+}
+
+type HttpErrorShape = { status?: number; statusCode?: number; expose?: boolean };
+
+/** http-errors style: an Error with `expose` and a matching `status`/`statusCode` below 500. */
+function isExposableHttpError(
+  error: unknown,
+  e: HttpErrorShape,
+): error is Error & { statusCode: number; expose: boolean } {
+  return (
+    error instanceof Error &&
+    typeof e.expose === 'boolean' &&
+    typeof e.statusCode === 'number' &&
+    e.status === e.statusCode &&
+    e.statusCode < 500
+  );
+}
+
+// json() would serialize every enumerable property of an Error (e.g. an HTTP client's config)
+function errorBodyFor(response: BunResponse, body: unknown): unknown {
+  if (!(body instanceof Error) || response.statusCode < HttpStatus.BAD_REQUEST) return body;
+  return {
+    statusCode: response.statusCode,
+    message: STATUS_CODES[response.statusCode] ?? 'Error',
+  };
+}
+
+const hasValue = (v: unknown) =>
+  [v].flat().some((x) => x && (x as { length?: number }).length !== 0);
+
+const hasKeyAndCert = (i: Record<string, unknown> | undefined) =>
+  (hasValue(i?.key) || hasValue(i?.keyFile)) && (hasValue(i?.cert) || hasValue(i?.certFile));
+
+// Bun.serve silently boots plain HTTP when a key or cert is missing or empty (e.g. only
+// `pfx`), while BunHttpServer reports https for any truthy `tls`.
+function assertTlsHasKeyAndCert(serve: BunServeOptions): void {
+  if (!serve.tls) return;
+  const items = (Array.isArray(serve.tls) ? serve.tls : [serve.tls]) as Record<string, unknown>[];
+  if (!items.length || !items.every(hasKeyAndCert)) {
+    throw new Error('httpsOptions needs both key and cert: Bun does not support pfx.');
   }
 }
 
