@@ -91,10 +91,10 @@ export const statusText = (code: number): string => STATUS_TEXT[code] ?? String(
 export function parseBytes(value: number | string | undefined, fallback: number): number {
   if (value === undefined) return fallback;
   if (typeof value === 'number') return value;
-  const m = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i.exec(value.trim());
+  const m = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb|tb|pb)?$/i.exec(value.trim());
   if (!m) throw new TypeError(`Invalid byte size: ${value}`);
   const n = parseFloat(m[1]!);
   const unit = (m[2] ?? 'b').toLowerCase();
-  const mult = unit === 'gb' ? 1024 ** 3 : unit === 'mb' ? 1024 ** 2 : unit === 'kb' ? 1024 : 1;
+  const mult = 1024 ** ['b', 'kb', 'mb', 'gb', 'tb', 'pb'].indexOf(unit);
   return Math.floor(n * mult);
 }

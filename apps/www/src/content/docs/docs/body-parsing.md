@@ -12,6 +12,20 @@ JSON (`application/json` and `+json` types) and urlencoded bodies are parsed aut
 - Bodies over the limit → `413 Payload Too Large`.
 - Unsupported charsets → `415`.
 
+## Charsets
+
+The charset comes from the `Content-Type` parameter (name in any case, the first one wins, a quoted value is one token, an empty one means the default). A body with an invalid byte is read with U+FFFD in its place, not rejected.
+
+- JSON accepts only `utf-*` charsets and ignores `defaultCharset` (always `utf-8`).
+- `text` reads any charset `TextDecoder` knows. `iso-8859-1`, `latin1` and `ascii` are real latin1 (byte `0x80` is U+0080); `utf-16` takes its byte order from the byte order mark.
+- urlencoded accepts `utf-8` and `iso-8859-1`. Options: `defaultCharset` (used when the request has none; any other value throws at startup), `charsetSentinel` (a `utf8=` pair in the body picks the charset and is dropped from the result) and `interpretNumericEntities` (iso-8859-1 only: `&#9786;` becomes `☺`).
+
+```ts
+app.useBodyParser('urlencoded', { defaultCharset: 'iso-8859-1', charsetSentinel: true });
+```
+
+Limits take `b`, `kb`, `mb`, `gb`, `tb` and `pb`, or `Infinity`.
+
 Raise the limit for the whole app:
 
 ```ts

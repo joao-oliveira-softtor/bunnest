@@ -14,8 +14,18 @@ export interface BodyParserOptions {
   rawBody?: boolean;
   /** JSON only: accept only objects and arrays at the top level. Default `true`. */
   strict?: boolean;
-  /** Text only: default charset when the request has none. Default `utf-8`. */
+  /**
+   * Text and urlencoded: charset to use when the request has none. Default `utf-8`. For
+   * urlencoded it must be `utf-8` or `iso-8859-1`. JSON always defaults to `utf-8`.
+   */
   defaultCharset?: string;
+  /**
+   * Urlencoded only: a `utf8=` pair in the body (`%E2%9C%93` for utf-8, `%26%2310003%3B` for
+   * iso-8859-1) picks the charset, and the pair is left out of the result.
+   */
+  charsetSentinel?: boolean;
+  /** Urlencoded only, iso-8859-1 bodies: turn `&#N;` into the character with code `N`. */
+  interpretNumericEntities?: boolean;
 }
 
 const DEFAULT_TYPES: Record<ParserType, string[]> = {
@@ -34,13 +44,25 @@ export function createBodyParser(
   const limit = parseBytes(options.limit, DEFAULT_LIMIT);
   const matches = typeMatcher(options.type ?? DEFAULT_TYPES[kind]);
   const strict = options.strict ?? true;
+  const defaultCharset = kind === 'json' ? 'utf-8' : (options.defaultCharset ?? 'utf-8');
+  if (kind === 'urlencoded' && !isFormCharset(defaultCharset)) {
+    throw new TypeError('option defaultCharset must be either utf-8 or iso-8859-1');
+  }
 
   const parser: RequestHandler = async (req, _res, next) => {
     if (req.body !== undefined || !hasBody(req) || req.bodyUsed || !matches(req)) return next();
     try {
+      const charset = charsetOf(req.headers['content-type']) || defaultCharset;
+      // Rejected before the body is read, as body-parser does
+      if (
+        kind === 'json'
+          ? !charset.startsWith('utf-')
+          : kind === 'urlencoded' && !isFormCharset(charset)
+      )
+        throw unsupportedCharset(charset);
       const bytes = await readBody(req, limit);
       if (options.rawBody) req.rawBody = Buffer.from(bytes);
-      req.body = decode(kind, bytes, req, strict, options.defaultCharset);
+      req.body = decode(kind, bytes, charset, strict, options);
       next();
     } catch (error) {
       next(error);
@@ -50,30 +72,67 @@ export function createBodyParser(
   return parser;
 }
 
+function isFormCharset(charset: string): boolean {
+  return charset === 'utf-8' || charset === 'iso-8859-1';
+}
+
+function unsupportedCharset(charset: string): HttpError {
+  return new HttpError(
+    415,
+    `unsupported charset "${charset.toUpperCase()}"`,
+    'charset.unsupported',
+  );
+}
+
+const latin1 = (bytes: Uint8Array) =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
+
+/** Like iconv-lite (body-parser): the byte order mark, else the more likely of the two orders. */
+function utf16Encoding(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
+  let le = 0;
+  let be = 0;
+  for (let i = 0; i < Math.min(bytes.length - 1, 200); i += 2) {
+    if (bytes[i] === 0 && bytes[i + 1] !== 0) be++;
+    if (bytes[i] !== 0 && bytes[i + 1] === 0) le++;
+  }
+  return be > le ? 'utf-16be' : 'utf-16le';
+}
+
+// Never `fatal`: a bad byte becomes U+FFFD. latin1 is done by hand because TextDecoder maps
+// iso-8859-1 to windows-1252.
+function decodeText(bytes: Uint8Array, charset: string): string {
+  switch (charset) {
+    case 'iso-8859-1':
+    case 'latin1':
+    case 'us-ascii':
+    case 'ascii':
+      return latin1(bytes);
+    case 'utf-16':
+    case 'utf16':
+      return new TextDecoder(utf16Encoding(bytes)).decode(bytes);
+  }
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    throw unsupportedCharset(charset);
+  }
+}
+
 function decode(
   kind: ParserType,
   bytes: Uint8Array,
-  req: BunRequest,
+  charset: string,
   strict: boolean,
-  defaultCharset?: string,
+  options: BodyParserOptions,
 ): unknown {
   if (kind === 'raw') return Buffer.from(bytes);
-  const charset = charsetOf(req.headers['content-type']) ?? defaultCharset ?? 'utf-8';
-  let text: string;
-  try {
-    text = new TextDecoder(charset, { fatal: kind !== 'text' }).decode(bytes);
-  } catch {
-    throw new HttpError(
-      415,
-      `unsupported charset "${charset.toUpperCase()}"`,
-      'charset.unsupported',
-    );
-  }
+  if (kind === 'urlencoded') return decodeForm(bytes, charset, options);
+  const text = decodeText(bytes, charset);
   switch (kind) {
     case 'text':
       return text;
-    case 'urlencoded':
-      return parseQuery(text);
     case 'json': {
       if (text.length === 0) return {};
       if (strict) {
@@ -147,7 +206,57 @@ function typeMatcher(
   };
 }
 
+const PARAMETER = /;\s*([^\s=;]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^;]*)/g;
+
+/** The first `charset` parameter, lower case; a quoted value is one token. Empty counts as none. */
 function charsetOf(contentType: string | undefined): string | undefined {
-  const m = /;\s*charset=("?)([^";]+)\1/i.exec(contentType ?? '');
-  return m?.[2]?.toLowerCase();
+  for (const [, name, value] of (contentType ?? '').matchAll(PARAMETER)) {
+    if (name!.toLowerCase() !== 'charset') continue;
+    return value!
+      .replace(/^"(.*)"$/, (_, v: string) => v.replace(/\\(.)/g, '$1'))
+      .trim()
+      .toLowerCase();
+  }
+}
+
+const UTF8_SENTINEL = 'utf8=%E2%9C%93';
+const ISO_SENTINEL = 'utf8=%26%2310003%3B';
+
+function decodeForm(bytes: Uint8Array, charset: string, options: BodyParserOptions): unknown {
+  if (!options.charsetSentinel && charset === 'utf-8')
+    return parseQuery(decodeText(bytes, charset));
+  // The sentinel is ASCII, so it is found in the bytes read as latin1 whatever the charset
+  let text = latin1(bytes);
+  if (options.charsetSentinel) {
+    const pairs = text.split('&');
+    const at = pairs.findIndex((pair) => pair.startsWith('utf8='));
+    if (at !== -1) {
+      if (pairs[at] === UTF8_SENTINEL) charset = 'utf-8';
+      else if (pairs[at] === ISO_SENTINEL) charset = 'iso-8859-1';
+      pairs.splice(at, 1);
+      text = pairs.join('&');
+    }
+  }
+  if (charset === 'utf-8') return parseQuery(decodeText(Buffer.from(text, 'latin1'), charset));
+  const out: Record<string, string | string[]> = {};
+  const unescape = (part: string) =>
+    part
+      .replace(/\+/g, ' ')
+      .replace(/%[0-9a-f]{2}/gi, (hex) => String.fromCharCode(parseInt(hex.slice(1), 16)));
+  // As qs: entities only in values
+  const entities = (value: string) =>
+    options.interpretNumericEntities
+      ? value.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+      : value;
+  for (const pair of text.split('&')) {
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    const key = unescape(eq === -1 ? pair : pair.slice(0, eq));
+    const value = eq === -1 ? '' : entities(unescape(pair.slice(eq + 1)));
+    const existing = out[key];
+    if (existing === undefined) out[key] = value;
+    else if (Array.isArray(existing)) existing.push(value);
+    else out[key] = [existing, value];
+  }
+  return out;
 }
