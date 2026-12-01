@@ -153,6 +153,7 @@ describe('app.set strict routing and case sensitive routing', () => {
       },
     });
     expect(await status('/a/')).toBe(200);
+    expect(t.adapter.set('strict routing')).toBe(true);
     expect(t.adapter.getRouteMatchingOptions().ignoreTrailingSlash).toBe(true);
     expect(warn).toHaveBeenCalledWith(
       "app.set('strict routing') has no effect after routes are registered; set it before app.listen()",

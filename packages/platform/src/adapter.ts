@@ -488,15 +488,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (key === 'views') return this.setBaseViewsDir(value[0] as string | string[]);
     if (key === 'view engine') return this.setViewEngine(value[0] as ViewEngineOption);
     if (key === 'strict routing' || key === 'case sensitive routing') {
+      this.settings.set(key, value[0]);
       // Layers already added keep the old flags, so a late change would mix both behaviors.
       if (this.router.hasPathLayers) {
         this.logger.warn(
           `app.set('${key}') has no effect after routes are registered; set it before app.listen()`,
         );
-        return this;
-      }
-      this.settings.set(key, value[0]);
-      if (key === 'strict routing') this.router.strict = !!value[0];
+      } else if (key === 'strict routing') this.router.strict = !!value[0];
       else this.router.caseSensitive = !!value[0];
       return this;
     }
