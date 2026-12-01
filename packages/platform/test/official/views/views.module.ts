@@ -63,6 +63,12 @@ export class ViewsController {
     return { message: 'Hello' };
   }
 
+  @Get('section-ext')
+  @Render('section.tpl')
+  sectionWithExtension() {
+    return { message: 'Hello' };
+  }
+
   @Get('decode')
   @Render('decode')
   decode(@Query('next') next: string) {

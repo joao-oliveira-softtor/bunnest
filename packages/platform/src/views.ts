@@ -65,7 +65,11 @@ export class ViewRenderer {
       // Express: `<view>.<ext>`, else `<view>/index.<ext>`
       for (const file of [
         join(dir, name),
-        join(dir, view, `index${ext ? `.${ext}` : extname(view)}`),
+        join(
+          dir,
+          view.slice(0, view.length - extname(view).length),
+          `index${ext ? `.${ext}` : extname(view)}`,
+        ),
       ]) {
         if (await Bun.file(file).exists()) return engine.render(file, data);
       }

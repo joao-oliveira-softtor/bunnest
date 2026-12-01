@@ -55,6 +55,14 @@ describe('@Render() (express engine)', () => {
     expect(res.text).toBe('<h1>Hello section</h1>');
   });
 
+  it('should fall back to <view>/index when the view is named with its extension', async () => {
+    await boot();
+    const res = await request(t).get('/section-ext');
+
+    expect(res.status).toBe(200);
+    expect(res.text).toBe('<h1>Hello section</h1>');
+  });
+
   it('should render a view that decodes the data it is given', async () => {
     await boot();
     const res = await request(t).get('/decode?next=%252Fhome');
