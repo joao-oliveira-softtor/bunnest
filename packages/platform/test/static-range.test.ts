@@ -115,6 +115,7 @@ describe('static assets: acceptRanges false over a real port', () => {
     expect(r.status).toBe(200);
     expect(r.headers.get('content-range')).toBeNull();
     expect(r.headers.get('accept-ranges')).toBeNull();
+    expect(r.headers.get('content-length')).toBeNull();
     expect(new Uint8Array(await r.arrayBuffer())).toEqual(bytes);
   });
 

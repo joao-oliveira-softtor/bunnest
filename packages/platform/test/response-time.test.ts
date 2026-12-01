@@ -35,6 +35,7 @@ describe('response-time (on-headers)', () => {
 
   it('sets X-Response-Time on a streamed response', async () => {
     const res = await t.fetch('/stream');
+    expect(res.status).toBe(200);
     expect(res.headers.get('x-response-time')).toMatch(/^\d+(\.\d+)?ms$/);
     expect(await res.text()).toBe('ab');
   });
