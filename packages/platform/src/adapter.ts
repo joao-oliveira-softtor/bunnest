@@ -145,6 +145,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly views = new ViewRenderer();
   private readonly settings = new Map<string, unknown>();
   private readonly locals: Record<string, unknown> = {};
+  private readonly appRef = { locals: this.locals };
   private readonly adapterOptions: BunAdapterOptions;
   private trustProxy: boolean | ((addr: string, hop: number) => boolean);
   private queryParser?: (str: string) => Record<string, any>;
@@ -167,7 +168,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.trustProxy = compileTrust(trustProxy);
     this.queryParser = querystringParser;
     this.router.use((req: BunRequest, res: BunResponse, next: NextFunction) => {
-      req.app = { locals: this.locals };
+      req.app = this.appRef;
       if (this.onResponseHook) {
         res.on('finish', async () => {
           try {
