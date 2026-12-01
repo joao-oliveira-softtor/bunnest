@@ -14,6 +14,7 @@ import type { VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 import { LegacyRouteConverter, RouterMethodFactory } from '@nestjs/core/internal';
 import type { Server } from 'bun';
+import { createRequire } from 'node:module';
 import { STATUS_CODES } from 'node:http';
 import cors from 'cors';
 import { pathToRegexp } from 'path-to-regexp';
@@ -50,6 +51,53 @@ export interface BunAdapterOptions {
   querystringParser?: (str: string) => Record<string, any>;
   /** Default body limit for the built-in JSON/urlencoded parsers. Default `100kb`. */
   bodyLimit?: number | string;
+}
+
+/** Express' `compileTrust`: a number trusts that many hops from the socket. */
+export function compileTrust(value: unknown): boolean | ((addr: string, hop: number) => boolean) {
+  if (
+    !['undefined', 'boolean', 'number', 'string', 'function'].includes(typeof value) &&
+    !Array.isArray(value)
+  ) {
+    throw new TypeError(
+      `Invalid trustProxy: ${String(value)} (expected a boolean, a number, a string, an array or a function)`,
+    );
+  }
+  if (typeof value === 'number') return (_addr: string, hop: number) => hop < value;
+  if (typeof value === 'string' || Array.isArray(value)) {
+    return proxyAddr.compile(
+      typeof value === 'string' ? value.split(',').map((s) => s.trim()) : (value as string[]),
+    );
+  }
+  return (value as boolean | ((addr: string, hop: number) => boolean) | undefined) ?? false;
+}
+
+/** Express' `compileQueryParser`; `undefined` means the built-in simple parser. `qs` is loaded lazily. */
+export function compileQueryParser(
+  value: unknown,
+  load: (id: string) => any = createRequire(import.meta.url),
+): ((str: string) => Record<string, any>) | undefined {
+  if (typeof value === 'function') return value as (str: string) => Record<string, any>;
+  if (value === true || value === 'simple') return undefined;
+  if (value === false) return () => ({});
+  if (value === 'extended') {
+    let qs: any;
+    try {
+      qs = load('qs');
+    } catch (error: any) {
+      if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
+        throw new Error(
+          "app.set('query parser', 'extended') needs the \"qs\" package: bun add qs",
+          {
+            cause: error,
+          },
+        );
+      }
+      throw error;
+    }
+    return (str) => qs.parse(str, { allowPrototypes: true });
+  }
+  throw new TypeError('unknown value for query parser function: ' + value);
 }
 
 type OnRequestHook = (req: BunRequest, res: BunResponse, next: NextFunction) => unknown;
@@ -94,7 +142,8 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly settings = new Map<string, unknown>();
   private readonly locals: Record<string, unknown> = {};
   private readonly adapterOptions: BunAdapterOptions;
-  private readonly trustProxy: boolean | ((addr: string, hop: number) => boolean);
+  private trustProxy: boolean | ((addr: string, hop: number) => boolean);
+  private queryParser?: (str: string) => Record<string, any>;
   private parsersRegistered = false;
   private isShuttingDown = false;
   private forceCloseConnections = false;
@@ -111,25 +160,8 @@ export class BunAdapter extends AbstractHttpAdapter<
         `Invalid querystringParser: ${String(querystringParser)} (expected a function)`,
       );
     }
-    if (
-      !['undefined', 'boolean', 'number', 'string', 'function'].includes(typeof trustProxy) &&
-      !Array.isArray(trustProxy)
-    ) {
-      throw new TypeError(
-        `Invalid trustProxy: ${String(trustProxy)} (expected a boolean, a number, a string, an array or a function)`,
-      );
-    }
-    // Same compilation as Express' "trust proxy": a number trusts that many hops from the socket.
-    this.trustProxy =
-      typeof trustProxy === 'number'
-        ? (_addr: string, hop: number) => hop < trustProxy
-        : typeof trustProxy === 'string' || Array.isArray(trustProxy)
-          ? proxyAddr.compile(
-              typeof trustProxy === 'string'
-                ? trustProxy.split(',').map((s) => s.trim())
-                : trustProxy,
-            )
-          : (trustProxy ?? false);
+    this.trustProxy = compileTrust(trustProxy);
+    this.queryParser = querystringParser;
     this.router.use((req: BunRequest, res: BunResponse, next: NextFunction) => {
       if (this.onResponseHook) {
         res.on('finish', () => void this.onResponseHook?.(req, res));
@@ -157,7 +189,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     const req = new BunRequest(request, {
       server,
       trustProxy: this.trustProxy,
-      querystringParser: this.adapterOptions.querystringParser,
+      querystringParser: this.queryParser,
     });
     const res = new BunResponse(req);
     req.res = res;
@@ -447,12 +479,20 @@ export class BunAdapter extends AbstractHttpAdapter<
     return this;
   }
 
-  /** `app.set(key)` reads a setting; `app.set(key, value)` writes one (Express subset: views). */
+  /** `app.set(key)` reads a setting; `app.set(key, value)` writes one (Express subset: views, trust proxy, query parser). */
   set(key: string, ...value: unknown[]): unknown {
     if (value.length === 0) return this.settings.get(key);
     if (key === 'views') return this.setBaseViewsDir(value[0] as string | string[]);
     if (key === 'view engine') return this.setViewEngine(value[0] as ViewEngineOption);
     this.settings.set(key, value[0]);
+    if (key === 'trust proxy') {
+      this.trustProxy = compileTrust(value[0]);
+      return this;
+    }
+    if (key === 'query parser') {
+      this.queryParser = compileQueryParser(value[0]);
+      return this;
+    }
     // The adapter never sends X-Powered-By, so that setting needs no effect.
     if (key !== 'x-powered-by') {
       this.logger.warn(

@@ -65,6 +65,8 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `trustProxy` as a hop count, list, CIDR or `(addr, hop) => boolean` (`1`, `'loopback'`, `['10.0.0.0/8']`), as Express' `trust proxy` | ✅ |
 | `maxParamLength` (longer route parameters do not match; `414` if nothing else serves the request) | ✅ |
 | `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
+| `app.set('trust proxy', value)`, `enable` / `disable`, as the `trustProxy` option | ✅ |
+| `app.set('query parser', 'simple' \| 'extended' \| false \| fn)` (`'extended'` needs `qs`) | ✅ |
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
@@ -119,7 +121,7 @@ expect(res.status).toBe(200);
 
 ## Differences from Express you may notice
 
-- Query strings use Express 5's simple parser: repeated keys become arrays, no `a[b]=c` nesting.
+- Query strings use Express 5's simple parser: repeated keys become arrays, no `a[b]=c` nesting. `app.set('query parser', 'extended')` enables nesting (needs `qs`).
 - Route registration order matters (first match wins), exactly as in Express. Declare `:id` routes after static siblings.
 - `Buffer` return values are sent as `application/octet-stream` bytes rather than JSON-encoded.
 - `Content-Type` strings get `charset=utf-8` when set through Nest or `res.set()`, but not through Node-level `res.setHeader()`, matching Express.
