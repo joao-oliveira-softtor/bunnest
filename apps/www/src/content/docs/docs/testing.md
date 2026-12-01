@@ -9,6 +9,7 @@ supertest needs a Node `http.Server`, which does not exist on Bun's native serve
 
 ```ts title="users.e2e.test.ts"
 import { afterAll, beforeAll, expect, it } from 'bun:test';
+import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { BunAdapter } from '@softtor/bunnest-platform';
 import { AppModule } from '../src/app.module.js';

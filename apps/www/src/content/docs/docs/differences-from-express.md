@@ -56,6 +56,27 @@ Express sends any status, such as `res.status(600)`. Bun's `Response` rejects ev
 
 The `413` also closes the connection early: when a body is over `serve.maxRequestBodySize` (Bun answers, the adapter never sees it), Bun sends the `413` and closes the connection without reading the rest of the body. A client that is still uploading may see a connection reset (`ECONNRESET`/`EPIPE`) instead of the `413`. Express (body-parser) reads and discards the rest, so the client always gets the `413`. Keep a size check on the client before uploading, and treat a reset during a large upload as probably "too large" when you know the server limit (measured on Bun 1.4.5).
 
+## Requests Bun rewrites or rejects before the adapter runs
+
+Bun parses the request line and headers first, so a few requests never reach the router the way Express sees them (measured on Bun 1.4.5):
+
+- **GET and HEAD bodies are dropped.** `req.body` is `{}` for a `GET` that carries a body. Express parses it.
+- **`Content-Encoding: gzip` request bodies get `400`.** Express inflates them. A `br` or `deflate` label on a plain-text body is accepted, where Express answers `400`. There is no decompression bomb to defend against.
+- **The query string has no 1000-pair cap.** Express truncates at 1000 keys. Here the limit is Bun's header size, near 16 KB.
+- **The path is normalized first.** `./`, `%2e%2e` and `#` in the path are resolved before routing, so the router and its middleware always see the cleaned path.
+- **Odd request targets.** A target of `*` (`OPTIONS *`, `GET *users`) gets an empty `400` from Bun, where Express answers `404`. An absolute-form target with a query (`http://host?a/users`) becomes `/?a/users`.
+- **`X-Forwarded-Proto` is lowercased.** `HTTPS` gives `req.protocol === 'https'`, and an empty first entry (`,https`) gives `http`. Express keeps the case and returns `''`.
+
+## The last-resort `404` is plain
+
+When no Nest handler matches, the router sends `Cannot GET /path` as `text/html`. Express wraps it in an HTML page and adds a `Content-Security-Policy` and `X-Content-Type-Options: nosniff`. Nest's own `404` for unmatched routes is a JSON `NotFoundException` on both, so this only shows when a filter is bypassed.
+
+## Smaller API differences
+
+- **View engines get `settings.views` only.** A function registered with `app.engine()` receives `options.settings` with just `views`, not Express's whole settings object.
+- **`req.app` exposes only `locals`.** It is not the Express application.
+- **`app.use(['/a', '/a/b'], fn)` registers one layer per path.** Where two paths in the list both match a request, the handler runs twice. Express registers one layer for the whole list.
+
 ## Byte ranges
 
 Bun answers `Range` requests on its own for any whole file sent with `Bun.file()`, so with `acceptRanges: false` the whole file goes out as a stream Bun does not slice: a request with `Range` gets the whole file with `200`, as in Express. A large file is sent `chunked`, without `Content-Length`, because Bun would otherwise answer the range itself; a small one that is read at once may still carry it (see "Streaming responses"). A range that cannot be satisfied gets `416` with `Content-Range: bytes */<size>` from `useStaticAssets`; Express's `serve-static` passes it on and, with `fallthrough`, ends in a 404. Several ranges in one request get the whole file with `200`, as in Express.
