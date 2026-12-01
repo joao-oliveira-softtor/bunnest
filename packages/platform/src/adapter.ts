@@ -40,14 +40,6 @@ export interface BunAdapterOptions {
 type OnRequestHook = (req: BunRequest, res: BunResponse, next: NextFunction) => unknown;
 type OnResponseHook = (req: BunRequest, res: BunResponse) => unknown;
 
-/**
- * NestJS HTTP adapter running on `Bun.serve()`.
- *
- * ```ts
- * const app = await NestFactory.create(AppModule, new BunAdapter());
- * await app.listen(3000);
- * ```
- */
 /** The keys of bun-types `TLSOptions`: the only `httpsOptions` Bun's TLS understands. */
 const BUN_TLS_OPTIONS = new Set([
   'key',
@@ -66,6 +58,14 @@ const BUN_TLS_OPTIONS = new Set([
   'clientRenegotiationWindow',
 ]);
 
+/**
+ * NestJS HTTP adapter running on `Bun.serve()`.
+ *
+ * ```ts
+ * const app = await NestFactory.create(AppModule, new BunAdapter());
+ * await app.listen(3000);
+ * ```
+ */
 export class BunAdapter extends AbstractHttpAdapter<
   BunHttpServer,
   BunRequest,
