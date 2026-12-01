@@ -50,7 +50,7 @@ The host in the URL does not matter; only the path, method, headers and body are
 | `res.statusCode`, `res.headers`, `res.json()`           | `res.status`, `res.headers.get('name')`, `await res.json()`                          |
 | `res.payload` (or `res.body`)                           | `await res.text()`                                                                   |
 
-A POST with no body reaches the handler with `@Body()` undefined, as it does over the network.
+A JSON POST with no body reaches the handler with `@Body()` undefined through `adapter.fetch()`, because the `Request` carries no `Content-Length`. Over the network, a client that sends `Content-Length: 0` with a JSON or urlencoded `Content-Type` gets `{}`, as in Express.
 
 ## Over a real socket
 
