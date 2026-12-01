@@ -368,10 +368,7 @@ export class Router {
   }
 
   private finalError(err: unknown, _req: BunRequest, res: BunResponse): void {
-    const status =
-      (err as { status?: number; statusCode?: number })?.status ??
-      (err as { statusCode?: number })?.statusCode;
-    const code = typeof status === 'number' && status >= 400 && status < 600 ? status : 500;
+    const code = errorStatusCode(err);
     if (code >= 500) console.error(err);
     if (res.headersSent) return void res.end();
     const expose = code < 500 && err instanceof Error;
@@ -380,6 +377,15 @@ export class Router {
       .type('txt')
       .send(expose ? err.message : code === 500 ? 'Internal Server Error' : String(code));
   }
+}
+
+/** Same rule as finalhandler: `status`, then `statusCode`, each only if a number in 400..599. */
+function errorStatusCode(err: unknown): number {
+  const e = (err ?? {}) as { status?: unknown; statusCode?: unknown };
+  for (const status of [e.status, e.statusCode]) {
+    if (typeof status === 'number' && status >= 400 && status < 600) return status;
+  }
+  return 500;
 }
 
 // Attach the verb methods (get/post/...) dynamically so the class stays short.
