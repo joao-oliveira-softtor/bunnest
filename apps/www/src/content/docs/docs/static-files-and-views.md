@@ -53,3 +53,21 @@ app.setViewEngine({
 ```
 
 `res.render(view, data)` is also available on `@Res()` handlers.
+
+### Locals
+
+```ts
+app.setLocal('siteName', 'Cats'); // available in every view
+```
+
+`res.locals.user = user` (for example in a middleware) is available in the views of that request. When names collide the later wins: app locals, then `res.locals`, then the data your handler returns.
+
+### Express-style configuration
+
+```ts
+app.set('views', 'views');
+app.set('view engine', 'ejs');
+app.engine('html', (path, options, cb) => cb(null, renderSomehow(path, options)));
+```
+
+`app.set` accepts only `views` and `view engine`; any other key logs a warning (see [Differences](../differences-from-express/)). A view engine name that is not installed or registered fails at the first render, as in Express, not at startup.

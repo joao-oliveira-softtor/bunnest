@@ -47,16 +47,19 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `@Body` / `@Query` / `@Param` / `@Headers` / `@Ip` / `@Req` / `@Res` / `@Next` | ✅ |
 | JSON + urlencoded parsing, `rawBody`, `bodyParser: false`, `useBodyParser('text' \| 'raw')`, 413 limits | ✅ |
 | Exception filters, 404 / 500 shapes identical to Express | ✅ |
+| Errors from middleware (`next(err)`, throw, rejection, http-errors-style, `{ statusCode, message }`) reach filters; 4xx http-errors become `HttpException` with the original error as `cause`, like Express 5 | ✅ |
 | Nest middleware (`MiddlewareConsumer`, `forRoutes`, `exclude`, method-scoped), `app.use()`, `next(err)` | ✅ |
 | Global prefix with `exclude`; URI / header / media-type / custom versioning | ✅ |
-| CORS (`app.enableCors`) | ✅ |
+| CORS (`app.enableCors`), with headers on middleware errors and ended responses, preflight before middleware, dynamic options delegate | ✅ |
 | `@Redirect`, `@Header`, `@HttpCode`, `res.cookie()` / `clearCookie()`, `setCookie` | ✅ |
 | Server-Sent Events with disconnect detection | ✅ |
 | `StreamableFile`, manual `res.write()` streaming | ✅ |
 | Static assets with ETag / Last-Modified / 304 | ✅ |
 | View engines: `ejs`, `hbs`, `pug`, custom `render()` | ✅ |
-| `httpsOptions`, `forceCloseConnections`, `return503OnClosing`, graceful shutdown | ✅ |
+| `app.setLocal()`, `res.locals` in views, `app.set('views' \| 'view engine')`, `app.engine(ext, fn)`, `app.enable()` / `app.disable()` | ✅ |
+| `httpsOptions` (Bun TLS options only, see [Differences](https://joao-oliveira-softtor.github.io/bunnest/docs/differences-from-express/)), `forceCloseConnections`, `return503OnClosing`, graceful shutdown | ✅ |
 | Unix socket listen | ✅ |
+| App type inferred: `NestFactory.create(AppModule, new BunAdapter())` returns `NestBunApplication` | ✅ |
 | Security hooks (`useSecurityHeaders`, `enableCsrfProtection`) | ✅ via `AbstractHttpAdapter` |
 | `trustProxy` (`req.ip`, `req.ips`, `req.protocol`, `req.host` via `X-Forwarded-*`) | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |

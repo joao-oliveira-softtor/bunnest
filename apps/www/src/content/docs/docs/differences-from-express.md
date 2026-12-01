@@ -22,6 +22,14 @@ sends `application/octet-stream` bytes. Express JSON-encodes a Buffer as `{"type
 
 `key`, `cert`, `ca`, `passphrase`, `requestCert`, `rejectUnauthorized`, `ciphers`, `serverName`, `ALPNProtocols` and the other `TLSOptions` of `Bun.serve` are passed through. Everything else is ignored with a warning: `pfx`, `minVersion`, `maxVersion`, `crl`, `ecdhCurve`, `honorCipherOrder`, `SNICallback` and so on. Bun cannot boot TLS from `pfx` alone (it would silently serve plain HTTP), so the adapter throws at startup when `httpsOptions` has no `key` and `cert`. Convert a `.pfx` to PEM files first.
 
+## `app.set` only configures views
+
+`app.set('views', ...)` and `app.set('view engine', ...)` work. Any other key (`trust proxy`, `etag`, ...) logs a warning and does nothing; pass `new BunAdapter({ trustProxy })` instead.
+
+## Middleware errors: only parser and bad-path errors answer `400`
+
+A `SyntaxError` or `URIError` that middleware passes to `next(err)` without `status: 400` answers `500`, as in Express 5. Only body-parser failures and malformed request paths answer `400`.
+
 ## CORS preflight has no `Content-Length`
 
 The `204` answer to a preflight `OPTIONS` request carries no `content-length: 0` header, because Bun removes `Content-Length` from `204` responses (as RFC 9110 requires). Express sends it. Browsers do not care.
