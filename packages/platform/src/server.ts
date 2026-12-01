@@ -156,9 +156,12 @@ export class BunHttpServer extends EventEmitter {
           if (handled === true) return undefined;
           if (handled) return handled;
         }
+        // Only requests that arrive while draining close their connection: one already in flight
+        // keeps it, so a request queued behind it on that connection still gets an answer
+        // (the 503 of return503OnClosing), as with Express.
+        const draining = this.closing;
         const response = await this.fetchHandler(request, server);
-        // While draining, ask clients to drop their keep-alive connections.
-        if (this.closing) {
+        if (draining) {
           try {
             response.headers.set('connection', 'close');
           } catch {
@@ -232,9 +235,16 @@ export class BunHttpServer extends EventEmitter {
     if (!force) {
       this.closing = true;
       const deadline = Date.now() + (this.options.shutdownTimeout ?? 10_000);
-      while ((server.pendingRequests > 0 || this.sockets.size > 0) && Date.now() < deadline) {
-        await Bun.sleep(5);
-      }
+      const hadInFlight = server.pendingRequests > 0;
+      do {
+        while ((server.pendingRequests > 0 || this.sockets.size > 0) && Date.now() < deadline) {
+          await Bun.sleep(5);
+        }
+        // shortcut: Bun has no open-connection count, so the keep-alive connections of in-flight
+        // requests get a 50 ms grace for a request already queued on them (Node keeps them open);
+        // upgrade if Bun.serve exposes its connections.
+        if (hadInFlight) await Bun.sleep(50);
+      } while (server.pendingRequests > 0 && Date.now() < deadline);
     }
     await server.stop(true);
     this.sockets.clear();

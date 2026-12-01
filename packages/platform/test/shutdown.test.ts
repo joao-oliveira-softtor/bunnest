@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import * as http from 'node:http';
 import { Controller, Get, Module } from '@nestjs/common';
 import { bootstrap } from './helpers.js';
 
@@ -58,5 +59,29 @@ describe('graceful shutdown', () => {
 
     expect(during).toMatchObject({ status: 503 });
     expect(await inFlight).toMatchObject({ status: 200 });
+  });
+
+  it('return503OnClosing answers 503 to NEW queued requests on existing connections', async () => {
+    const t = await bootstrap(SlowModule, { app: { return503OnClosing: true } });
+    const { port } = new URL(t.url);
+    // One socket, so request B is queued behind request A on the same keep-alive connection.
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+
+    const req1 = http.get(`http://127.0.0.1:${port}/slow`, { agent });
+    req1.on('error', () => {});
+    await Bun.sleep(100);
+
+    const closePromise = t.close();
+    await Bun.sleep(0);
+
+    const status = await new Promise<number>((resolve, reject) => {
+      http
+        .get(`http://127.0.0.1:${port}/slow`, { agent }, (res) => resolve(res.statusCode ?? 0))
+        .on('error', reject);
+    });
+    expect(status).toBe(503);
+
+    await closePromise;
+    agent.destroy();
   });
 });
