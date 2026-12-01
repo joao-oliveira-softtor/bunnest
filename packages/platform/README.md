@@ -107,7 +107,8 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `@nestjs/cache-manager` | ✅ `CacheInterceptor`: GET cached, other methods not |
 | `@nestjs/microservices` | ✅ TCP transport in a hybrid app (other transports untested) |
 | `compression` | ✅ `app.use(compression())`: gzip over the threshold, streamed `res.write()` bodies |
-| `express-session` | ⚠️ broken for now: `BunResponse` has no `_implicitHeader()` and its buffered `end()` skips `writeHead()`, so the session's `Set-Cookie` never goes out |
+| `express-session` | ✅ cookie session: login, restore, destroy |
+| `response-time` (and other `on-headers` middleware) | ✅ `X-Response-Time` on whole and streamed responses |
 | `@nestjs/graphql` | ⚠️ the stock `YogaDriver` and `ApolloDriver` refuse the `bun` platform; a small driver subclass works, unofficially ([GraphQL](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#graphql)). Mercurius ❌ (Fastify plugin) |
 | `@nestjs/serve-static` | ⚠️ works, SPA fallback included, but the module loads `express` (`express.static`) for this adapter, so `express` must be installed; without it, use `useStaticAssets` |
 | `@nestjs/platform-socket.io`, `@nestjs/platform-ws` | ❌ attach to a Node server (the adapter logs a warning when one does); use `BunWsAdapter` from `@softtor/bunnest-ws` and `BunIoAdapter` from `@softtor/bunnest-socket.io` instead |
