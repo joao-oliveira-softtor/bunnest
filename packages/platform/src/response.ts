@@ -190,6 +190,13 @@ export class BunResponse extends Writable {
       headers = statusMessage;
       statusMessage = undefined;
     }
+    const original = statusCode;
+    statusCode |= 0;
+    if (statusCode < 100 || statusCode > 999) {
+      throw Object.assign(new RangeError(`Invalid status code: ${original}`), {
+        code: 'ERR_HTTP_INVALID_STATUS_CODE',
+      });
+    }
     this.statusCode = statusCode;
     if (statusMessage) this.statusMessage = statusMessage;
     if (headers) for (const [name, value] of Object.entries(headers)) this.setHeader(name, value);
