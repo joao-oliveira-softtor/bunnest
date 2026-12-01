@@ -76,7 +76,7 @@ When no Nest handler matches, the router sends `Cannot GET /path` as `text/html`
 - **View engines get `settings.views` only.** A function registered with `app.engine()` receives `options.settings` with just `views`, not Express's whole settings object.
 - **`req.app` exposes only `locals`.** It is not the Express application.
 - **`app.use(['/a', '/a/b'], fn)` registers one layer per path.** Where two paths in the list both match a request, the handler runs twice. Express registers one layer for the whole list.
-- **`res.statusMessage = "..."` is dropped.** Bun sends no custom reason phrase, so there is no response-splitting risk; only `writeHead(code, message)` validates the text, as Node does.
+- **Custom reason phrases are dropped.** Bun always sends the standard one, whether set with `res.statusMessage` or given to `writeHead(code, message)`. `writeHead` still rejects control characters in the message, like Node; a `res.statusMessage` assigned directly is not checked.
 
 ## Byte ranges
 
