@@ -7,17 +7,17 @@ Every ✅ row has an integration test in `packages/platform/test` (WebSocket, So
 
 ## Conformance with the NestJS test suite
 
-1,124 of the 1,155 applicable test cases in NestJS 12.6.3's own `integration/` suite (97.3%) have a test here. The upstream suite is at <https://github.com/nestjs/nest/tree/v12.6.3/integration>.
+1,155 of 1,155 applicable cases of the official NestJS 12.6.3 integration suite have a test here. The upstream suite is at <https://github.com/nestjs/nest/tree/v12.6.3/integration>.
 
 How it was counted: each `it` in `integration/*.spec.ts` that boots an app with an HTTP adapter or tests the adapter API is one case. The same scenario copied for express, fastify and node is counted once. A case is "applicable" when it tests something the adapter is responsible for.
 
 | Package | Applicable cases | With a test | Without a test |
 |---|---|---|---|
-| `@softtor/bunnest-platform` | 1,100 | 1,069 | 31 |
+| `@softtor/bunnest-platform` | 1,100 | 1,100 | 0 |
 | `@softtor/bunnest-socket.io` | 32 | 32 | 0 |
 | `@softtor/bunnest-ws` | 15 | 15 | 0 |
 | `@softtor/bunnest-graphql` | 8 | 8 | 0 |
-| Total | 1,155 | 1,124 | 31 |
+| Total | 1,155 | 1,155 | 0 |
 
 Not applicable (306 platform cases, 10 more for WebSocket):
 
@@ -33,9 +33,9 @@ Not applicable (306 platform cases, 10 more for WebSocket):
 
 Nine of the 10 WebSocket cases need a gateway on its own port or an app with no HTTP server, and the WebSocket adapters serve on the HTTP port only; the tenth is a `verifyClient` case that expects a 401, which `@softtor/bunnest-ws` now refuses at startup.
 
-The 31 applicable cases without a test: `math-grpc` and `orders-grpc` need the gRPC packages, `sum-rpc-tls` was left out, and `disconnected-client` is ported for TCP only (the Redis, NATS, MQTT and RabbitMQ transports need their client packages).
+The last 31 to get a test were `math-grpc` and `orders-grpc` (gRPC next to HTTP in a hybrid app), `sum-rpc-tls` (TCP with TLS) and the Redis, NATS, MQTT and RabbitMQ cases of `disconnected-client`. None of them needs a running broker: `disconnected-client` checks the 408 when the broker is unreachable.
 
-13 of the covered cases assert a different value from the official one, because Express, Bun or the test setup differs (for example a gateway test that raises `serve.shutdownTimeout`); the behavior differences are in [Differences from Express](../differences-from-express/).
+17 of the covered cases assert a different value from the official one, because Express, Bun or the test setup differs (for example a gateway test that raises `serve.shutdownTimeout`); the behavior differences are in [Differences from Express](../differences-from-express/).
 
 ## NestJS features
 
@@ -86,7 +86,7 @@ The 31 applicable cases without a test: `math-grpc` and `orders-grpc` need the g
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
 | `@Controller({ host })` with `@HostParam()` (port ignored, as in Express) | ✅ |
 | `HttpAdapterHost` (`getType()` is `'bun'`; raw routes on `httpAdapter`) | ✅ |
-| Hybrid apps: `connectMicroservice()` (TCP transport) next to HTTP | ✅ |
+| Hybrid apps: `connectMicroservice()` (TCP, TCP with TLS, gRPC) next to HTTP | ✅ |
 | Request-scoped and `durable` providers (`ContextIdFactory` strategies) | ✅ |
 | `LazyModuleLoader` | ✅ |
 | `enableShutdownHooks()`: a signal runs `onApplicationShutdown(signal)` and closes the server | ✅ |
@@ -108,7 +108,7 @@ The 31 applicable cases without a test: `math-grpc` and `orders-grpc` need the g
 | `cookie-parser` | ✅ `app.use(cookieParser(secret))`, `req.cookies` / `req.signedCookies` |
 | `cors` | ✅ used internally |
 | `@nestjs/cache-manager` | ✅ `CacheInterceptor`: GET cached, POST not |
-| `@nestjs/microservices` | ✅ TCP transport in a hybrid app (other transports untested) |
+| `@nestjs/microservices` | ✅ TCP, TCP with TLS and gRPC in a hybrid app; Redis, NATS, MQTT and RabbitMQ clients tested only against an unreachable broker (408) |
 | `compression` | ✅ `app.use(compression())`: gzip over the threshold, streamed `res.write()` bodies |
 | `express-session` | ✅ cookie session: login, restore, destroy |
 | `response-time` (and other `on-headers` middleware) | ✅ `X-Response-Time` on whole and streamed responses |
