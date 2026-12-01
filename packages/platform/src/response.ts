@@ -406,6 +406,11 @@ export class BunResponse extends Writable {
   }
 
   vary(field: string): this {
+    if (!field) throw new TypeError('field argument is required');
+    // as vary@1.1.2: every comma-separated item must be a token, empty ones included
+    if (!field.split(',').every((f) => TOKEN.test(f.trim()))) {
+      throw new TypeError('field argument contains an invalid header name');
+    }
     const current = this.getHeader('Vary');
     if (!current) return this.setHeader('Vary', field);
     const list = String(current)

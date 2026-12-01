@@ -166,3 +166,57 @@ describe('status Bun cannot send', () => {
     });
   }
 });
+
+type VaryRes = { vary(field: string): void; end(s?: string): void };
+
+@Controller('vary')
+class VaryController {
+  @Get('space')
+  space(@Res() res: VaryRes) {
+    res.vary('Accept Encoding');
+    res.end('x');
+  }
+
+  @Get('trailing')
+  trailing(@Res() res: VaryRes) {
+    res.vary('Accept,');
+    res.end('x');
+  }
+
+  @Get('empty')
+  empty(@Res() res: VaryRes) {
+    res.vary('');
+    res.end('x');
+  }
+
+  @Get('ok')
+  ok(@Res() res: VaryRes) {
+    res.vary('Accept, Origin');
+    res.end('x');
+  }
+}
+
+@Module({ controllers: [VaryController] })
+class VaryModule {}
+
+describe('res.vary() field names', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await bootstrap(VaryModule);
+  });
+  afterAll(() => t.close());
+
+  for (const route of ['space', 'trailing', 'empty']) {
+    it(`${route} is rejected like Express, so the client gets a 500`, async () => {
+      const res = await t.fetch(`/vary/${route}`, { signal: AbortSignal.timeout(1000) });
+      expect(res.status).toBe(500);
+      expect(res.headers.get('vary')).toBeNull();
+    });
+  }
+
+  it('a comma-separated list of tokens is written as is', async () => {
+    const res = await t.fetch('/vary/ok', { signal: AbortSignal.timeout(1000) });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('vary')).toBe('Accept, Origin');
+  });
+});
