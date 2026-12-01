@@ -41,7 +41,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 
 ## What works
 
-1,124 of the 1,155 applicable test cases in NestJS 12.6.3's own `integration/` suite (97.3%) have a test here; method and gaps: <https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#conformance-with-the-nestjs-test-suite>.
+1,155 of 1,155 applicable cases of the official NestJS 12.6.3 integration suite have a test here; method and the cases that do not apply: <https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#conformance-with-the-nestjs-test-suite>.
 
 ### NestJS features
 
@@ -92,7 +92,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
 | `@Controller({ host })` with `@HostParam()` (port ignored, as in Express) | ✅ |
 | `HttpAdapterHost` (`getType()` is `'bun'`; raw routes on `httpAdapter`) | ✅ |
-| Hybrid apps: `connectMicroservice()` (TCP transport) next to HTTP | ✅ |
+| Hybrid apps: `connectMicroservice()` (TCP, TCP with TLS, gRPC) next to HTTP | ✅ |
 | Request-scoped and `durable` providers (`ContextIdFactory` strategies) | ✅ |
 | `LazyModuleLoader` | ✅ |
 | `enableShutdownHooks()`: a signal runs `onApplicationShutdown(signal)` and closes the server | ✅ |
@@ -114,7 +114,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `cookie-parser` | ✅ `app.use(cookieParser(secret))`, `req.cookies` / `req.signedCookies` |
 | `cors` | ✅ used internally |
 | `@nestjs/cache-manager` | ✅ `CacheInterceptor`: GET cached, POST not |
-| `@nestjs/microservices` | ✅ TCP transport in a hybrid app (other transports untested) |
+| `@nestjs/microservices` | ✅ TCP, TCP with TLS and gRPC in a hybrid app; Redis, NATS, MQTT and RabbitMQ clients tested only against an unreachable broker (408) |
 | `compression` | ✅ `app.use(compression())`: gzip over the threshold, streamed `res.write()` bodies |
 | `express-session` | ✅ cookie session: login, restore, destroy |
 | `response-time` (and other `on-headers` middleware) | ✅ `X-Response-Time` on whole and streamed responses |

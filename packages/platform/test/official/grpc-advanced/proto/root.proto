@@ -1,0 +1,4 @@
+// Copied from https://github.com/nestjs/nest/blob/v12.6.3/integration/microservices/src/grpc-advanced/proto/root.proto (MIT), unchanged
+syntax = "proto3";
+package proto_example;
+import public "orders/service.proto";

@@ -1,0 +1,12 @@
+// Copied from https://github.com/nestjs/nest/blob/v12.6.3/integration/microservices/src/grpc-advanced/proto/orders/service.proto (MIT), unchanged
+syntax = "proto3";
+import "orders/message.proto";
+package proto_example.orders;
+
+service OrderService {
+    rpc Find(Order) returns (Order);
+    rpc Sync(stream Order) returns (stream Order);
+    rpc SyncCall(stream Order) returns (stream Order);
+    rpc StreamReq(stream Order) returns (Order);
+    rpc StreamReqCall(stream Order) returns (Order);
+}
