@@ -68,3 +68,76 @@ for (const [label, engine] of [
     });
   });
 }
+
+describe('app.engine() lookup like Express', () => {
+  const tpl: Parameters<TestApp['adapter']['engine']>[1] = (file, data, cb) => {
+    Bun.file(file)
+      .text()
+      .then((s) => cb(null, `tpl:${s.replace('NAME', (data as { name: string }).name)}`), cb);
+  };
+  beforeAll(async () => {
+    await writeFile(join(views, 'index.tpl'), 'Hello NAME');
+    await writeFile(join(views, 'only.tpl'), 'Only NAME');
+  });
+
+  @Controller()
+  class TplController {
+    @Get('dot')
+    @Render('index')
+    dot() {
+      return { name: 'Tom' };
+    }
+    @Get('ext')
+    @Render('index.tpl')
+    ext() {
+      return { name: 'Tom' };
+    }
+  }
+  @Module({ controllers: [TplController] })
+  class TplModule {}
+
+  it('finds an engine registered as "tpl" for view engine ".tpl"', async () => {
+    const t = await bootstrap(TplModule, {
+      configure: (app) => {
+        app.setBaseViewsDir(views);
+        app.engine('tpl', tpl);
+        app.set('view engine', '.tpl');
+      },
+    });
+    try {
+      expect(await (await t.fetch('/dot')).text()).toBe('tpl:Hello Tom');
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('uses the engine of the view name extension, not the default engine', async () => {
+    const t = await bootstrap(TplModule, {
+      configure: (app) => {
+        app.setBaseViewsDir(views);
+        app.engine('.tpl', tpl);
+        app.set('view engine', 'ejs');
+      },
+    });
+    try {
+      expect(await (await t.fetch('/ext')).text()).toBe('tpl:Hello Tom');
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('renders a view with an extension when only app.engine() is set', async () => {
+    const t = await bootstrap(TplModule, {
+      configure: (app) => {
+        app.setBaseViewsDir(views);
+        app.engine('tpl', tpl);
+      },
+    });
+    try {
+      expect(await (await t.fetch('/ext')).text()).toBe('tpl:Hello Tom');
+      expect((await t.fetch('/dot')).status).toBe(500);
+    } finally {
+      await t.close();
+    }
+  });
+});

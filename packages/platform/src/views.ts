@@ -39,15 +39,19 @@ export class ViewRenderer {
   }
 
   get configured(): boolean {
-    return this.engine !== null;
+    return this.engine !== null || this.engines.size > 0;
+  }
+
+  private defaultEngine(): ViewEngine {
+    if (!this.engine) throw new Error('No view engine configured. Call app.setViewEngine() first.');
+    if (typeof this.engine !== 'string') return this.engine;
+    const name = this.engine.replace(/^\./, '');
+    return this.engines.get(name) ?? builtin(name as 'ejs');
   }
 
   async render(view: string, data: object): Promise<string> {
-    if (!this.engine) throw new Error('No view engine configured. Call app.setViewEngine() first.');
-    const engine =
-      typeof this.engine === 'string'
-        ? (this.engines.get(this.engine) ?? builtin(this.engine as 'ejs'))
-        : this.engine;
+    // Express: the view's own extension picks the engine, else the default engine applies.
+    const engine = this.engines.get(extname(view).slice(1)) ?? this.defaultEngine();
     const ext = engine.extension;
     const name = ext && !extname(view) ? `${view}.${ext}` : view;
     for (const dir of this.dirs) {
