@@ -26,6 +26,10 @@ sends `application/octet-stream` bytes. Express JSON-encodes a Buffer as `{"type
 
 `app.set('views', ...)` and `app.set('view engine', ...)` work. Any other key (`trust proxy`, `etag`, ...) logs a warning and does nothing; pass `new BunAdapter({ trustProxy })` instead.
 
+## `strict routing` and `case sensitive routing` only apply before routes exist
+
+`app.set('strict routing', true)` and `app.set('case sensitive routing', true)` work until the first route or middleware is registered (Nest does that in `app.init()` / `app.listen()`). After that the adapter logs a warning and ignores the change, so the router never mixes strict and loose layers. With the Nest Express adapter, Express reads these keys from the Express instance you pass to `ExpressAdapter`, so set them there; `app.set` after `NestFactory.create` has no effect there either.
+
 ## CORS preflight has no `Content-Length`
 
 The `204` answer to a preflight `OPTIONS` request carries no `content-length: 0` header, because Bun removes `Content-Length` from `204` responses (as RFC 9110 requires). Express sends it. Browsers do not care.

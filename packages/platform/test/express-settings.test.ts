@@ -1,5 +1,5 @@
-import { Controller, Get, Module, Req } from '@nestjs/common';
-import { afterEach, describe, expect, test } from 'bun:test';
+import { Controller, Get, Logger, Module, Req } from '@nestjs/common';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { BunAdapter, compileQueryParser } from '../src/adapter.js';
 import { bootstrap, type TestApp } from './helpers.js';
 
@@ -108,5 +108,55 @@ describe('app.set query parser', () => {
       throw new Error('boom');
     };
     expect(() => compileQueryParser('extended', load)).toThrow('boom');
+  });
+});
+
+@Controller()
+class RoutingController {
+  @Get('a')
+  a() {
+    return 'a';
+  }
+}
+
+@Module({ controllers: [RoutingController] })
+class RoutingModule {}
+
+describe('app.set strict routing and case sensitive routing', () => {
+  let t: TestApp;
+  afterEach(() => t?.close());
+  const status = async (path: string) => (await t.fetch(path)).status;
+
+  test('by default a trailing slash and another case still match', async () => {
+    t = await bootstrap(RoutingModule);
+    expect([await status('/a/'), await status('/A')]).toEqual([200, 200]);
+  });
+
+  test('strict routing refuses the trailing slash', async () => {
+    t = await bootstrap(RoutingModule, { configure: (app) => app.enable('strict routing') });
+    expect([await status('/a/'), await status('/a')]).toEqual([404, 200]);
+  });
+
+  test('case sensitive routing refuses another case', async () => {
+    t = await bootstrap(RoutingModule, {
+      configure: (app) => app.enable('case sensitive routing'),
+    });
+    expect([await status('/A'), await status('/a')]).toEqual([404, 200]);
+  });
+
+  test('a key set after routes are registered warns and changes nothing', async () => {
+    const warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    t = await bootstrap(RoutingModule, {
+      configure: async (app) => {
+        await app.init();
+        app.set('strict routing', true);
+      },
+    });
+    expect(await status('/a/')).toBe(200);
+    expect(t.adapter.getRouteMatchingOptions().ignoreTrailingSlash).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      "app.set('strict routing') has no effect after routes are registered; set it before app.listen()",
+    );
+    warn.mockRestore();
   });
 });

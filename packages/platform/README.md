@@ -67,6 +67,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | `querystringParser` (e.g. `qs` for nested query objects) | ✅ |
 | `app.set('trust proxy', value)`, `enable` / `disable`, as the `trustProxy` option | ✅ |
 | `app.set('query parser', 'simple' \| 'extended' \| false \| fn)` (`'extended'` needs `qs`) | ✅ |
+| `app.set('strict routing', true)` and `app.set('case sensitive routing', true)`, before routes are registered | ✅ |
 | `req.route` (`{ path, methods }` of the route that matched, as in Express) | ✅ |
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser`) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |

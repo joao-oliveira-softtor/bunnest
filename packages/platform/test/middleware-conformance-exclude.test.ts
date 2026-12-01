@@ -369,11 +369,20 @@ describe('Exclude middleware - route matching', () => {
     });
   });
 
-  // The adapter has no case-sensitive routing switch (Express: `instance.set('case sensitive routing', true)`).
   describe('when the router is case-sensitive', () => {
-    it.skip(`should exclude "/users/login" endpoint`, () => {});
+    beforeEach(async () => {
+      t = await bootstrap(RouteMatchingModule, {
+        configure: (app) => app.set('case sensitive routing', true),
+      });
+    });
 
-    it.skip(`should not exclude "/users/LOGIN", which the router serves with "/users/:id"`, () => {});
+    it(`should exclude "/users/login" endpoint`, async () => {
+      await request(t).get('/users/login').expect(200, RETURN_VALUE);
+    });
+
+    it(`should not exclude "/users/LOGIN", which the router serves with "/users/:id"`, async () => {
+      await request(t).get('/users/LOGIN').expect(200, MIDDLEWARE_VALUE);
+    });
   });
 });
 

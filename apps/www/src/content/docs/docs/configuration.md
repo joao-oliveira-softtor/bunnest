@@ -35,6 +35,8 @@ new BunAdapter({
 | --- | --- |
 | `trust proxy` | the same as the `trustProxy` option: `true`, a hop count, a list or CIDRs, `'loopback'`, or `(addr, hop) => boolean` |
 | `query parser` | `'simple'` or `true` (default), `'extended'` (needs `bun add qs`), `false` (empty `req.query`) or `(str) => object` |
+| `strict routing` | `true` makes `/a/` not match a route declared as `a`. Takes effect only before the first route is registered; later it logs a warning and is ignored |
+| `case sensitive routing` | `true` makes `/A` not match a route declared as `a`, in routes and middleware. Same timing as `strict routing` |
 
 `app.set` overrides the matching adapter option.
 
