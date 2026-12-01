@@ -21,19 +21,19 @@ describe('body parsers: bodyless and rewritten-header requests', () => {
   let t: TestApp;
   afterEach(() => t.close());
 
-  const boot = async (rewrite = false) => {
+  const boot = async (edit?: (headers: Record<string, string>) => void) => {
     t = await bootstrap(ItemsModule, {
       configure: (app) =>
         app.use((req: any, _res: any, next: () => void) => {
           // Runs before the parsers that init() registers, like an Express middleware would.
-          if (rewrite) req.headers['content-type'] = 'application/json';
+          edit?.(req.headers);
           next();
         }),
     });
   };
 
   it('parses a body whose content-type a middleware rewrote', async () => {
-    await boot(true);
+    await boot((h) => (h['content-type'] = 'application/json'));
     const res = await t.json('/items', {
       method: 'POST',
       headers: { 'content-type': 'text/plain' },
@@ -53,6 +53,16 @@ describe('body parsers: bodyless and rewritten-header requests', () => {
     await boot();
     const res = await t.json('/items', { headers: { 'x-one': '1', 'x-two': '2' } });
     expect(res.body.headers).toEqual(expect.arrayContaining(['x-one', 'x-two']));
+  });
+
+  it('treats a body as absent when a middleware set content-length to 0', async () => {
+    await boot((h) => (h['content-length'] = '0'));
+    const res = await t.json('/items', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"a":1}',
+    });
+    expect(res.body).toEqual({ body: null, is: null });
   });
 
   it('answers req.is("json") for a JSON POST', async () => {
