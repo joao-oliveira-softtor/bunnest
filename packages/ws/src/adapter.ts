@@ -105,10 +105,20 @@ export class BunWsAdapter extends AbstractWsAdapter<any, any> {
     this.messageParser = parser;
   }
 
-  create(port: number, options: { path?: string; namespace?: string } = {}): BunWsServer {
+  create(
+    port: number,
+    options: { path?: string; namespace?: string; verifyClient?: unknown } = {},
+  ): BunWsServer {
     if (options.namespace) {
       const error = new Error(
         '"BunWsAdapter" does not support namespaces. If you need namespaces in your project, consider using the "@nestjs/platform-socket.io" package instead.',
+      );
+      this.logger.error(error);
+      throw error;
+    }
+    if (options.verifyClient !== undefined) {
+      const error = new Error(
+        'BunWsAdapter does not support "verifyClient": it would receive a web Request instead of an IncomingMessage. Check the upgrade request in handleConnection(client, request) and close the client instead',
       );
       this.logger.error(error);
       throw error;
