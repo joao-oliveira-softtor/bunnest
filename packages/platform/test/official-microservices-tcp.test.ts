@@ -47,7 +47,14 @@ import { request } from './supertest.js';
 import { waitFor } from './official/support.js';
 
 const HOST = '127.0.0.1';
-const randomPort = () => 40000 + Math.floor(Math.random() * 20000);
+/** A port the OS just freed: unlike a random pick, it is outside what open sockets hold. */
+async function freePort(): Promise<number> {
+  const probe = net.createServer().listen(0, HOST);
+  await new Promise((resolve) => probe.once('listening', resolve));
+  const { port } = probe.address() as net.AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
 
 /** Retries once on a busy TCP port; closes the half-built app before retrying. */
 async function startHybrid(
@@ -56,7 +63,7 @@ async function startHybrid(
 ): Promise<TestApp> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const p = randomPort();
+    const p = await freePort();
     port(p);
     const started: { app?: NestBunApplication } = {};
     try {
@@ -136,10 +143,7 @@ describe('Disconnected client (TCP)', () => {
   // filters on a fixed port here can make the connect hang instead of being refused, so use a port that was
   // just freed.
   it('answers 408 when the TCP server is unreachable', async () => {
-    const probe = net.createServer().listen(0, HOST);
-    await new Promise((resolve) => probe.once('listening', resolve));
-    const { port } = probe.address() as net.AddressInfo;
-    await new Promise((resolve) => probe.close(resolve));
+    const port = await freePort();
     await request(t)
       .post('/')
       .send({ transport: Transport.TCP, options: { host: HOST, port } })
@@ -254,7 +258,7 @@ describe('Hybrid application shutdown hooks', () => {
     });
     const microservice = app.connectMicroservice<MicroserviceOptions>({
       transport: Transport.TCP,
-      options: { host: HOST, port: randomPort() },
+      options: { host: HOST, port: 0 },
     });
 
     microservice.enableShutdownHooks(['SIGTERM']);
