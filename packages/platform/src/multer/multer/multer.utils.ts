@@ -173,8 +173,8 @@ type MulterMiddleware = (req: any, res: any, next: (err?: any) => void) => void;
 export async function runMulter(middleware: MulterMiddleware, req: any, res: any): Promise<void> {
   let isReceiving = true;
   const stopWatching = onResponseFinished(res, () => {
-    if (isReceiving && !req?.complete && typeof req?.destroy === 'function') {
-      req.destroy();
+    if (isReceiving) {
+      destroyIncompleteRequest(req);
     }
   });
   try {
@@ -188,9 +188,17 @@ export async function runMulter(middleware: MulterMiddleware, req: any, res: any
   // multer gives a multipart request a body without a prototype, and leaves
   // any other body alone.
   const body = req?.body;
-  if (typeof body === 'object' && body !== null && !Object.getPrototypeOf(body)) {
+  if (isPrototypeLessObject(body)) {
     closeArrayGaps(body);
   }
+}
+function destroyIncompleteRequest(req: any): void {
+  if (!req?.complete && typeof req?.destroy === 'function') {
+    req.destroy();
+  }
+}
+function isPrototypeLessObject(body: unknown): body is object {
+  return typeof body === 'object' && body !== null && !Object.getPrototypeOf(body);
 }
 /**
  * Closes the gaps in the arrays of a multipart body once it is parsed, as
@@ -234,12 +242,7 @@ export async function rejectPrototypePoisoning(storage: any, req: any): Promise<
   const body = req?.body;
   // multer gives a multipart request a body without a prototype, and leaves
   // any other body (checked by its own parser) alone.
-  if (
-    typeof body !== 'object' ||
-    body === null ||
-    Object.getPrototypeOf(body) ||
-    !hasPrototypeKey(body)
-  ) {
+  if (!isPrototypeLessObject(body) || !hasPrototypeKey(body)) {
     return;
   }
   await removeStoredFiles(storage, req);
@@ -258,15 +261,7 @@ function hasPrototypeKey(store: object): boolean {
   const pending: any[] = [store];
   while (pending.length > 0) {
     const container = pending.pop();
-    if (Object.prototype.hasOwnProperty.call(container, '__proto__')) {
-      return true;
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(container, 'constructor') &&
-      typeof container.constructor === 'object' &&
-      container.constructor !== null &&
-      Object.prototype.hasOwnProperty.call(container.constructor, 'prototype')
-    ) {
+    if (hasProtoKey(container) || hasConstructorPrototypeKey(container)) {
       return true;
     }
     // The values rather than the indexes up to `length`, so that the work
@@ -278,6 +273,17 @@ function hasPrototypeKey(store: object): boolean {
     }
   }
   return false;
+}
+function hasProtoKey(container: object): boolean {
+  return Object.prototype.hasOwnProperty.call(container, '__proto__');
+}
+function hasConstructorPrototypeKey(container: any): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(container, 'constructor') &&
+    typeof container.constructor === 'object' &&
+    container.constructor !== null &&
+    Object.prototype.hasOwnProperty.call(container.constructor, 'prototype')
+  );
 }
 function removeStoredFiles(storage: any, req: any) {
   return Promise.all(
@@ -355,37 +361,57 @@ export function transformException(error: (Error & { field?: string; code?: stri
   // Keep the original error as the cause, so that an exception filter can
   // read its code and field
   const options = { cause: error };
-  switch (exception) {
-    case multerExceptions.LIMIT_FILE_SIZE:
-      return new PayloadTooLargeException(error.message, options);
-    case multerExceptions.LIMIT_FILE_COUNT:
-    case multerExceptions.LIMIT_FIELD_KEY:
-    case multerExceptions.LIMIT_FIELD_VALUE:
-    case multerExceptions.LIMIT_FIELD_COUNT:
-    case multerExceptions.LIMIT_FIELD_NESTING:
-    case multerExceptions.LIMIT_FIELD_ARRAY_INDEX:
-    case multerExceptions.INVALID_FIELD_NAME:
-    case multerExceptions.LIMIT_UNEXPECTED_FILE:
-    case multerExceptions.LIMIT_PART_COUNT:
-    case multerExceptions.MISSING_FIELD_NAME:
-      if (error.field) {
-        return new BadRequestException(`${error.message} - ${error.field}`, options);
-      }
-      return new BadRequestException(error.message, options);
-    case busboyExceptions.MULTIPART_BOUNDARY_NOT_FOUND:
-      return new BadRequestException(error.message, options);
-    case busboyExceptions.MULTIPART_MALFORMED_PART_HEADER:
-    case busboyExceptions.MULTIPART_UNEXPECTED_END_OF_FORM:
-    case busboyExceptions.MULTIPART_UNEXPECTED_END_OF_FILE:
-      return new BadRequestException(`Multipart: ${error.message}`, options);
+  return (
+    mapKnownException(exception, error, options) ??
+    mapUnsupportedContentType(error, options) ??
+    error
+  );
+}
+const BAD_REQUEST_EXCEPTIONS = new Set<string | undefined>([
+  multerExceptions.LIMIT_FILE_COUNT,
+  multerExceptions.LIMIT_FIELD_KEY,
+  multerExceptions.LIMIT_FIELD_VALUE,
+  multerExceptions.LIMIT_FIELD_COUNT,
+  multerExceptions.LIMIT_FIELD_NESTING,
+  multerExceptions.LIMIT_FIELD_ARRAY_INDEX,
+  multerExceptions.INVALID_FIELD_NAME,
+  multerExceptions.LIMIT_UNEXPECTED_FILE,
+  multerExceptions.LIMIT_PART_COUNT,
+  multerExceptions.MISSING_FIELD_NAME,
+]);
+const MULTIPART_EXCEPTIONS = new Set<string | undefined>([
+  busboyExceptions.MULTIPART_MALFORMED_PART_HEADER,
+  busboyExceptions.MULTIPART_UNEXPECTED_END_OF_FORM,
+  busboyExceptions.MULTIPART_UNEXPECTED_END_OF_FILE,
+]);
+function mapKnownException(
+  exception: string | undefined,
+  error: Error & { field?: string },
+  options: { cause: Error },
+) {
+  if (exception === multerExceptions.LIMIT_FILE_SIZE) {
+    return new PayloadTooLargeException(error.message, options);
   }
-  // multer accepts any `multipart/*` request, but busboy only parses
-  // `multipart/form-data`. The client's content type is left out of the
-  // response.
+  if (BAD_REQUEST_EXCEPTIONS.has(exception)) {
+    const message = error.field ? `${error.message} - ${error.field}` : error.message;
+    return new BadRequestException(message, options);
+  }
+  if (exception === busboyExceptions.MULTIPART_BOUNDARY_NOT_FOUND) {
+    return new BadRequestException(error.message, options);
+  }
+  if (MULTIPART_EXCEPTIONS.has(exception)) {
+    return new BadRequestException(`Multipart: ${error.message}`, options);
+  }
+  return undefined;
+}
+// multer accepts any `multipart/*` request, but busboy only parses
+// `multipart/form-data`. The client's content type is left out of the
+// response.
+function mapUnsupportedContentType(error: Error, options: { cause: Error }) {
   if (error.message?.startsWith(busboyExceptions.UNSUPPORTED_CONTENT_TYPE)) {
     return new UnsupportedMediaTypeException(busboyExceptions.UNSUPPORTED_CONTENT_TYPE, options);
   }
-  return error;
+  return undefined;
 }
 function isMulterExceptionCode(code: unknown): code is keyof typeof multerExceptions {
   return typeof code === 'string' && Object.hasOwn(multerExceptions, code);
