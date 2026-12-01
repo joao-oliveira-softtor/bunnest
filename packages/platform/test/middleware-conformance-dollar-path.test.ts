@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { Controller, Get, MiddlewareConsumer, Module, RequestMethod } from '@nestjs/common';
 import type { RouteInfo } from '@nestjs/common/internal';
-import { afterEach, describe, it } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 import { bootstrap, type TestApp } from './helpers.js';
 import { request } from './supertest.js';
 
@@ -68,5 +68,27 @@ describe.each(['Express'])('Middleware - route path ending in "$" (%s)', () => {
   it('should run on the "$" route under a global prefix', async () => {
     await createApp(PricesController, 'api');
     await request(t).get('/api/prices/usd$').expect(200, MIDDLEWARE_VALUE);
+  });
+
+  // The cases above only use a route that literally ends in "$". The "$" Nest itself appends to the
+  // prefix root of forRoutes('*') goes through the exact-route branch of the adapter (`all`, not `use`),
+  // so the middleware sees req.route there.
+  it('should run on the "$" prefix root as a route when bound by "*" under a global prefix', async () => {
+    let route: string | undefined;
+    @Module({ controllers: [PricesController] })
+    class WildcardModule {
+      configure(consumer: MiddlewareConsumer) {
+        consumer
+          .apply((req: any, res: any, _next: any) => {
+            route = req.route?.path;
+            res.end(MIDDLEWARE_VALUE);
+          })
+          .forRoutes('*');
+      }
+    }
+    t = await bootstrap(WildcardModule, { configure: (app) => app.setGlobalPrefix('api') });
+
+    await request(t).get('/api').expect(200, MIDDLEWARE_VALUE);
+    expect(route).toBe('/api');
   });
 });

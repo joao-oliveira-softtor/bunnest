@@ -128,6 +128,11 @@ describe('trustProxy', () => {
     expect(res.body.ip).toBe('203.0.113.7');
     expect(res.body.ips).toEqual(['203.0.113.7', '10.0.0.1']);
     expect(seen[0]![1]).toBe(0);
+    // Each of ip, ips, protocol and host walks the chain again, so compare the distinct (address,
+    // hop) pairs: the socket, then each forwarded address with its hop, and never 198.51.100.9.
+    const distinct = [...new Set(seen.map(([addr, hop]) => `${addr}@${hop}`))];
+    expect(distinct).toEqual([`${seen[0]![0]}@0`, '10.0.0.1@1', '203.0.113.7@2']);
+    expect(seen[0]![0]).toMatch(/127\.0\.0\.1|::1/);
   });
 
   test('com lista e sem servidor (adapter.fetch), não lança e não confia no cliente', async () => {

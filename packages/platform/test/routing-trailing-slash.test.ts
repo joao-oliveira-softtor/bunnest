@@ -1,3 +1,4 @@
+import { Controller, Get, Module } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { bootstrap, type TestApp } from './helpers.js';
 import { TrailingSlashModule } from './routing-apps.js';
@@ -55,4 +56,26 @@ describe('Paths ending with "/" (express)', () => {
       }
     });
   }
+
+  // The app above has a catch-all that answers every slash path, so it cannot tell whether the
+  // router ignores the trailing slash. A route with nothing else behind it can.
+  it('should match a route registered without "/" when the path ends with it', async () => {
+    await t.close();
+    @Controller('cats')
+    class CatsController {
+      @Get()
+      list() {
+        return 'cats';
+      }
+    }
+    @Module({ controllers: [CatsController] })
+    class CatsModule {}
+    t = await bootstrap(CatsModule);
+
+    const [plain, withSlash] = await Promise.all([get('/cats'), get('/cats/')]);
+
+    expect(plain.text).toBe('cats');
+    expect(withSlash.status).toBe(200);
+    expect(withSlash.text).toBe('cats');
+  });
 });
