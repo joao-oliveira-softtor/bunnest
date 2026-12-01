@@ -63,13 +63,23 @@ Bun answers `Range` requests on its own for any whole file sent with `Bun.file()
 
 ## Streaming responses
 
-Five limits of `Bun.serve()` show up when a handler streams:
+Six limits of `Bun.serve()` show up when a handler streams (measured on Bun 1.4.5):
 
 - **Headers wait for the first byte.** Bun sends the status and headers together with the first non-empty chunk, so a stream that yields an empty chunk first does not flush its headers early.
 - **No pipelined async requests.** A client that sends a second request on the same connection before the first answer is complete gets nothing back while the first handler is async. Browsers and `fetch()` do not pipeline.
 - **Content-Length or chunked.** When a stream is already closed by the time Bun reads it, Bun sends `Content-Length` instead of `Transfer-Encoding: chunked`. The body is the same.
-- **`fetch()` responses keep their encoding headers.** Returning what `fetch()` gives you sends the decoded body with the upstream `Content-Encoding` and `Content-Length`. Delete those headers in the handler if the client cannot cope.
+- **`fetch()` responses keep their encoding headers.** Returning what `fetch()` gives you sends the already decoded body still labelled with the upstream `Content-Encoding` and `Content-Length`, so a client that honours `Content-Encoding: gzip` fails to decode it. Bun's `fetch()` reports `Response.type` as `'default'`, which is how Nest tells a fetched response from one you built. Return a new `Response` without those two headers instead:
+
+  ```ts
+  const upstream = await fetch(url);
+  const headers = new Headers(upstream.headers);
+  headers.delete('content-encoding');
+  headers.delete('content-length');
+  return new Response(upstream.body, { status: upstream.status, headers });
+  ```
+
 - **Long streams lose Content-Length.** Bun drops `Content-Length` on a streamed body that is still open when sent and uses chunked.
+- **HEAD without a known length says `Content-Length: 0`.** Bun adds it to any body-less answer; Node leaves it out. Give a `StreamableFile` its `length` when you know it.
 
 ## `req.raw` does not exist
 
