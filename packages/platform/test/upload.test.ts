@@ -28,7 +28,17 @@ import {
   type MulterOptionsFactory,
   NoFilesInterceptor,
 } from '../src/index.js';
-import { loadMulter } from '../src/multer/multer/multer.utils.js';
+import {
+  applyDefaultLimits,
+  loadMulter,
+  mergeMulterOptions,
+  rejectPrototypePoisoning,
+  removeFilesOnPipeRejection,
+  runMulter,
+  transformException,
+} from '../src/multer/multer/multer.utils.js';
+import { PassThrough } from 'node:stream';
+import { throwError } from 'rxjs';
 import { bootstrap } from './helpers.js';
 import { createUploadModule, engineDir, type UploadApi } from './upload.module.js';
 
@@ -874,6 +884,13 @@ describe('File upload: Express (multer) and Bun parity', () => {
     });
   });
 
+  describe('a field named length', () => {
+    test('is left as a text value, not read as an array length', async () => {
+      const res = await expectParity(post('/none', (f) => f.append('length', '10')));
+      expect(res.body.body).toEqual({ length: '10' });
+    });
+  });
+
   describe('abuse', () => {
     for (const evil of ['../../x.txt', '..\\..\\x.txt']) {
       test(`stores a file named ${evil} only inside dest, under a generated name`, async () => {
@@ -953,6 +970,211 @@ describe('File upload: Express (multer) and Bun parity', () => {
         removeDirs(t.dir);
       }
     });
+  });
+});
+
+describe('MulterModule.registerAsync with inject', () => {
+  @Injectable()
+  class Size {
+    value = 2;
+  }
+  @Module({ providers: [Size], exports: [Size] })
+  class SizeModule {}
+  @Controller()
+  class Plain {
+    @Post('up')
+    @UseInterceptors(FileInterceptor('f'))
+    up(@UploadedFile() uploaded: { size: number }) {
+      return { size: uploaded.size };
+    }
+  }
+
+  test('hands the injected providers to the factory', async () => {
+    @Module({
+      imports: [
+        MulterModule.registerAsync({
+          imports: [SizeModule],
+          inject: [Size],
+          useFactory: (size: Size) => ({ limits: { fileSize: size.value } }),
+        }),
+      ],
+      controllers: [Plain],
+    })
+    class InjectModule {}
+    const t = await bootstrap(InjectModule);
+    try {
+      const res = await t.fetch(
+        '/up',
+        form((f) => f.append('f', file('123', 'a.txt'))),
+      );
+      expect(res.status).toBe(413);
+    } finally {
+      await t.close();
+    }
+  });
+});
+
+describe('multer utilities', () => {
+  const storage = { tag: 'S' } as any;
+
+  test('mergeMulterOptions drops a global storage only for a local dest without storage', () => {
+    expect(mergeMulterOptions({ storage }, { dest: 'x' }).storage).toBeUndefined();
+    expect(mergeMulterOptions({ storage }, { dest: 'x', storage: 'L' as any }).storage).toBe('L');
+    expect(mergeMulterOptions({ storage }, { limits: { files: 1 } }).storage).toBe(storage);
+  });
+
+  test('applyDefaultLimits treats null and NaN limits as unset', () => {
+    const { limits } = applyDefaultLimits({
+      limits: { parts: null, fieldNestingDepth: NaN, fieldArrayIndexLimit: 7 } as any,
+    }) as any;
+    expect(limits).toMatchObject({ parts: 1000, fieldNestingDepth: 32, fieldArrayIndexLimit: 7 });
+  });
+
+  test('a wrapped fileFilter calls back once, with false and the error when it throws', () => {
+    const calls: any[][] = [];
+    const wrapped = (
+      applyDefaultLimits({
+        fileFilter: (_r: any, _f: any, cb: any) => {
+          cb(null, true);
+          cb(null, false);
+        },
+      }) as any
+    ).fileFilter;
+    wrapped({}, {}, (...args: any[]) => calls.push(args));
+    expect(calls).toEqual([[null, true]]);
+
+    const failed: any[][] = [];
+    const boom = new Error('boom');
+    const thrower = (
+      applyDefaultLimits({
+        fileFilter: () => {
+          throw boom;
+        },
+      }) as any
+    ).fileFilter;
+    thrower({}, {}, (...args: any[]) => failed.push(args));
+    expect(failed).toEqual([[boom, false]]);
+  });
+
+  const pending = () => {
+    const res = new PassThrough();
+    let next!: (err?: any) => void;
+    const middleware = (_req: any, _res: any, n: (err?: any) => void) => (next = n);
+    return { res, middleware, done: (err?: any) => next(err) };
+  };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  test('runMulter destroys a request that is still arriving when the response ends', async () => {
+    for (const [req, destroyed] of [
+      [{ complete: false }, true],
+      [{ complete: true }, false],
+      [{ complete: false, destroy: 'no' }, false],
+    ] as [any, boolean][]) {
+      let calls = 0;
+      if (req.destroy === undefined) req.destroy = () => calls++;
+      const { res, middleware, done } = pending();
+      const running = runMulter(middleware, req, res);
+      res.end();
+      res.resume();
+      await tick();
+      expect(calls).toBe(destroyed ? 1 : 0);
+      done();
+      await running;
+    }
+  });
+
+  test('runMulter stops watching the response once multer is done', async () => {
+    let calls = 0;
+    const req = { complete: false, destroy: () => calls++ };
+    const { res, middleware, done } = pending();
+    const running = runMulter(middleware, req, res);
+    done();
+    await running;
+    res.end();
+    res.resume();
+    await tick();
+    expect(calls).toBe(0);
+  });
+
+  test('runMulter copes with a missing request and a response that cannot be watched', async () => {
+    const { res, middleware, done } = pending();
+    const running = runMulter(middleware, undefined, res);
+    res.end();
+    res.resume();
+    await tick();
+    done();
+    await running;
+    await runMulter((_q, _s, next) => next(), undefined, undefined);
+  });
+
+  test('runMulter closes array gaps only in a body without a prototype', async () => {
+    const sparse = () => {
+      const a: string[] = [];
+      a[3] = 'x';
+      return a;
+    };
+    const plain = { tags: sparse() };
+    await runMulter((_q, _s, next) => next(), { body: plain }, undefined);
+    expect(plain.tags).toHaveLength(4);
+    for (const body of [undefined, null, 'text']) {
+      await runMulter((_q, _s, next) => next(), { body }, undefined);
+    }
+    const bare = Object.assign(Object.create(null), { tags: sparse() });
+    await runMulter((_q, _s, next) => next(), { body: bare }, undefined);
+    expect(bare.tags).toEqual(['x']);
+  });
+
+  test('rejectPrototypePoisoning leaves other bodies to their own parser', async () => {
+    const poisoned = JSON.parse('{"__proto__":{"x":1}}');
+    for (const req of [undefined, {}, { body: null }, { body: 'a' }, { body: poisoned }]) {
+      await expect(rejectPrototypePoisoning(storage, req)).resolves.toBeUndefined();
+    }
+  });
+
+  test('removeFilesOnPipeRejection removes files only for a request the pipes rejected', async () => {
+    const err = new Error('rejected');
+    const run = async (req: any) => {
+      const removed: any[] = [];
+      const res = new PassThrough();
+      const store = { _removeFile: (_r: any, f: any, cb: () => void) => (removed.push(f), cb()) };
+      const result = throwError(() => err).pipe(removeFilesOnPipeRejection(store, req, res));
+      await new Promise<void>((resolve) => result.subscribe({ error: () => resolve() }));
+      res.end();
+      res.resume();
+      await tick();
+      return removed;
+    };
+    const stored = { fieldname: 'f' };
+    const flag = Symbol.for('nestjs:rejected-by-pipes');
+    expect(await run({ file: stored, [flag]: true })).toEqual([stored]);
+    expect(await run({ file: stored })).toEqual([]);
+    expect(await run({ files: { a: [stored] } })).toEqual([]);
+    expect(await run({ files: [stored], [flag]: true })).toEqual([stored]);
+    expect(await run({ files: { a: [stored] }, [flag]: true })).toEqual([stored]);
+    expect(await run({ [flag]: true })).toEqual([]);
+    expect(await run(undefined)).toEqual([]);
+  });
+
+  test("transformException keeps what is not multer's, and maps by code", () => {
+    expect(transformException(undefined)).toBeUndefined();
+    const odd = { code: 'OTHER' } as any;
+    expect(transformException(odd)).toBe(odd);
+    const bad = Object.assign(new Error('worded differently'), { code: 'LIMIT_FILE_SIZE' });
+    expect(transformException(bad)).toMatchObject({ status: 413 });
+    const byMessage = Object.assign(new Error('File too large'), { code: 'SOMETHING_ELSE' });
+    expect(transformException(byMessage)).toMatchObject({ status: 413 });
+  });
+
+  test('loadMulter passes on a thrown value that is not an error', () => {
+    let caught: unknown = 'unset';
+    try {
+      loadMulter(() => {
+        throw undefined;
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeUndefined();
   });
 });
 
@@ -1064,6 +1286,9 @@ describe('multer fields and handlers that ignore the file', () => {
         ['constructor', 201, { keys: ['constructor'] }],
         ['__proto__[x]', 400, invalid],
         ['a[constructor]', 201, { keys: ['a'] }],
+        ['constructor[prototype][x]', 400, invalid],
+        ['a[constructor][prototype][x]', 400, invalid],
+        ['a[__proto__][x]', 400, invalid],
       ];
       for (const [name, status, body] of answers) {
         const res = await t.fetch(
