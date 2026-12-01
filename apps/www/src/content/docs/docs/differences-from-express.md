@@ -7,7 +7,7 @@ The adapter matches Express wherever a test might notice: default content types,
 
 ## Query strings use the simple parser
 
-`?tag=a&tag=b` → `{ tag: ['a', 'b'] }`. Nested syntax like `?filter[name]=x` stays as a literal key. Express 5 does this by default too, and the Nest Express adapter does not turn on `qs` either. For nesting, call `app.set('query parser', 'extended')` (or pass the `querystringParser` adapter option). `'extended'` needs `qs` installed (`bun add qs`): Express bundles it, the adapter does not, so a missing `qs` throws at `app.set` time (through Nest's `app.set`, the app fails at startup).
+`?tag=a&tag=b` → `{ tag: ['a', 'b'] }`. Nested syntax like `?filter[name]=x` stays as a literal key. Express 5 does this by default too, and the Nest Express adapter does not turn on `qs` either. For nesting, call `app.set('query parser', 'extended')` (or pass the `querystringParser` adapter option). `'extended'` needs `qs` installed (`bun add qs`): Express bundles it, the adapter does not, so through Nest's `app.set`, a missing `qs` makes the app fail at startup.
 
 ## `Buffer` return values are sent as bytes
 
