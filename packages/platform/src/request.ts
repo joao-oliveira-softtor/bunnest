@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import type { Server, SocketAddress } from 'bun';
+import proxyAddr from 'proxy-addr';
 import type { BunResponse } from './response.js';
 import { parseQuery } from './utils.js';
 
@@ -56,7 +57,8 @@ export class BunSocket extends EventEmitter {
 
 export interface BunRequestInit {
   server?: Server<unknown> | null;
-  trustProxy?: boolean;
+  /** `true` trusts every `X-Forwarded-*` header; a function decides per hop (see `proxy-addr`). */
+  trustProxy?: boolean | ((addr: string, hop: number) => boolean);
 }
 
 /**
@@ -94,7 +96,7 @@ export class BunRequest extends Readable {
   [key: string]: unknown;
 
   private readonly search: string;
-  private readonly trustProxy: boolean;
+  private readonly trustProxy: boolean | ((addr: string, hop: number) => boolean);
   private readonly server: Server<unknown> | null;
   private streamReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private abortWatched = false;
@@ -108,7 +110,7 @@ export class BunRequest extends Readable {
     this.native = native;
     this.method = native.method.toUpperCase();
     this.signal = native.signal;
-    this.trustProxy = init.trustProxy === true;
+    this.trustProxy = init.trustProxy ?? false;
     this.server = init.server ?? null;
 
     // "scheme://host[:port]/path?query" → split without paying for `new URL()`.
@@ -140,16 +142,32 @@ export class BunRequest extends Readable {
   }
 
   get ips(): string[] {
-    const forwarded = this.trustProxy ? this.headers['x-forwarded-for'] : undefined;
+    const trust = this.trustProxy;
+    if (typeof trust === 'function')
+      return proxyAddr
+        .all(this as never, trust)
+        .toReversed()
+        .slice(0, -1);
+    const forwarded = trust ? this.headers['x-forwarded-for'] : undefined;
     return forwarded ? forwarded.split(',').map((s) => s.trim()) : [];
   }
 
   get ip(): string | undefined {
+    const trust = this.trustProxy;
+    if (typeof trust === 'function') return proxyAddr(this as never, trust);
     return this.ips[0] ?? this.remote?.address;
   }
 
+  /** Whether `X-Forwarded-*` headers count: always with `true`, when the socket peer is trusted with a function. */
+  private get trustsForwarded(): boolean {
+    const trust = this.trustProxy;
+    if (typeof trust !== 'function') return trust;
+    const peer = this.remote?.address;
+    return peer !== undefined && trust(peer, 0);
+  }
+
   get protocol(): 'http' | 'https' {
-    const forwarded = this.trustProxy
+    const forwarded = this.trustsForwarded
       ? this.headers['x-forwarded-proto']?.split(',')[0]?.trim()
       : undefined;
     const proto = forwarded ?? (this.native.url.startsWith('https:') ? 'https' : 'http');
@@ -161,7 +179,7 @@ export class BunRequest extends Readable {
   }
 
   get host(): string {
-    const forwarded = this.trustProxy
+    const forwarded = this.trustsForwarded
       ? this.headers['x-forwarded-host']?.split(',')[0]?.trim()
       : undefined;
     return forwarded ?? this.headers['host'] ?? hostOf(this.native.url);

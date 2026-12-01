@@ -61,4 +61,66 @@ describe('trustProxy', () => {
     expect(res.body.protocol).toBe('http');
     expect(res.body.host).toBe(new URL(app.url).host);
   });
+
+  const chain = {
+    ...forwarded,
+    'x-forwarded-for': '203.0.113.7, 10.0.0.1',
+  };
+
+  test.each([
+    ['uma lista com nome', 'loopback'],
+    ['uma lista separada por vírgula', 'linklocal, loopback'],
+    ['um array com CIDR', ['10.0.0.0/8', '127.0.0.0/8', '::1']],
+    ['uma função', (addr: string) => /^(127\.|::1|::ffff:127\.)/.test(addr)],
+  ])('com %s que confia no socket, lê X-Forwarded-*', async (_name, trustProxy) => {
+    app = await bootstrap(IpModule, { adapter: { trustProxy } });
+    const res = await app.json<Echo>('/ip', { headers: forwarded });
+    expect(res.body.ip).toBe('203.0.113.7');
+    expect(res.body.ips).toEqual(['203.0.113.7']);
+    expect(res.body.protocol).toBe('https');
+    expect(res.body.host).toBe('api.example.com');
+  });
+
+  test('com uma lista que não inclui o socket, ignora X-Forwarded-*', async () => {
+    app = await bootstrap(IpModule, { adapter: { trustProxy: '10.0.0.0/8' } });
+    const res = await app.json<Echo>('/ip', { headers: forwarded });
+    expect(res.body.ips).toEqual([]);
+    expect(res.body.ip).toMatch(/127\.0\.0\.1|::1/);
+    expect(res.body.protocol).toBe('http');
+    expect(res.body.host).toBe(new URL(app.url).host);
+  });
+
+  test('com lista, o salto confiável intermediário não vira o IP do cliente', async () => {
+    app = await bootstrap(IpModule, { adapter: { trustProxy: ['loopback', '10.0.0.1'] } });
+    const res = await app.json<Echo>('/ip', { headers: chain });
+    expect(res.body.ip).toBe('203.0.113.7');
+    expect(res.body.ips).toEqual(['203.0.113.7', '10.0.0.1']);
+  });
+
+  test('com função, recebe o endereço e o salto, e para no primeiro não confiável', async () => {
+    const seen: [string, number][] = [];
+    app = await bootstrap(IpModule, {
+      adapter: {
+        trustProxy: (addr, hop) => {
+          seen.push([addr, hop]);
+          return hop < 2;
+        },
+      },
+    });
+    const res = await app.json<Echo>('/ip', {
+      headers: { 'x-forwarded-for': '198.51.100.9, 203.0.113.7, 10.0.0.1' },
+    });
+    expect(res.body.ip).toBe('203.0.113.7');
+    expect(res.body.ips).toEqual(['203.0.113.7', '10.0.0.1']);
+    expect(seen[0]![1]).toBe(0);
+  });
+
+  test('com lista e sem servidor (adapter.fetch), não lança e não confia no cliente', async () => {
+    app = await bootstrap(IpModule, { adapter: { trustProxy: 'loopback' } });
+    const res = await app.adapter.fetch(new Request('http://localhost/ip', { headers: forwarded }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Echo;
+    expect(body.ip).toBeUndefined();
+    expect(body.protocol).toBe('http');
+  });
 });

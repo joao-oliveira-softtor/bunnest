@@ -17,6 +17,7 @@ import type { Server } from 'bun';
 import { STATUS_CODES } from 'node:http';
 import cors from 'cors';
 import { pathToRegexp } from 'path-to-regexp';
+import proxyAddr from 'proxy-addr';
 import { createBodyParser, type BodyParserOptions, type ParserType } from './body-parser.js';
 import { BunRequest } from './request.js';
 import { BunResponse } from './response.js';
@@ -31,8 +32,12 @@ import { ViewRenderer, type EngineCallback, type ViewEngineOption } from './view
 export interface BunAdapterOptions {
   /** Options forwarded to `Bun.serve()`. */
   serve?: BunServeOptions;
-  /** Trust `X-Forwarded-*` headers for `req.ip`, `req.hostname`, `req.protocol`. Default `false`. */
-  trustProxy?: boolean;
+  /**
+   * Trust `X-Forwarded-*` headers for `req.ip`, `req.ips`, `req.hostname`, `req.protocol`. Default `false`.
+   * Besides `true`, takes what Express' `trust proxy` takes except a hop count: a comma-separated
+   * string or an array of IPs, CIDRs and `loopback`/`linklocal`/`uniquelocal`, or a `(addr, hop) => boolean`.
+   */
+  trustProxy?: boolean | string | string[] | ((addr: string, hop: number) => boolean);
   /** Default body limit for the built-in JSON/urlencoded parsers. Default `100kb`. */
   bodyLimit?: number | string;
 }
@@ -79,6 +84,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly settings = new Map<string, unknown>();
   private readonly locals: Record<string, unknown> = {};
   private readonly adapterOptions: BunAdapterOptions;
+  private readonly trustProxy: boolean | ((addr: string, hop: number) => boolean);
   private parsersRegistered = false;
   private isShuttingDown = false;
   private forceCloseConnections = false;
@@ -89,6 +95,15 @@ export class BunAdapter extends AbstractHttpAdapter<
   constructor(options: BunAdapterOptions = {}) {
     super(new Router());
     this.adapterOptions = options;
+    const { trustProxy } = options;
+    this.trustProxy =
+      typeof trustProxy === 'string' || Array.isArray(trustProxy)
+        ? proxyAddr.compile(
+            typeof trustProxy === 'string'
+              ? trustProxy.split(',').map((s) => s.trim())
+              : trustProxy,
+          )
+        : (trustProxy ?? false);
     this.router.use((req: BunRequest, res: BunResponse, next: NextFunction) => {
       if (this.onResponseHook) {
         res.on('finish', () => void this.onResponseHook?.(req, res));
@@ -113,7 +128,7 @@ export class BunAdapter extends AbstractHttpAdapter<
         new Response('Service Unavailable', { status: 503, headers: { connection: 'close' } }),
       );
     }
-    const req = new BunRequest(request, { server, trustProxy: this.adapterOptions.trustProxy });
+    const req = new BunRequest(request, { server, trustProxy: this.trustProxy });
     const res = new BunResponse(req);
     req.res = res;
     if (this.views.configured) res.viewRenderer = (view, data) => this.renderView(res, view, data);
