@@ -29,7 +29,7 @@ new BunAdapter({
 
 ## Express settings (`app.set`)
 
-`app.set(key, value)` honors these Express settings; set them before `app.listen()`. `app.enable(key)` and `app.disable(key)` work too, and `app.set(key)` reads the value back. Other keys are stored and log a warning.
+`app.set(key, value)` honors these Express settings; set them before `app.init()` or `app.listen()`. `app.enable(key)` and `app.disable(key)` work too, and `app.set(key)` reads the value back. Other keys are stored and log a warning, except `x-powered-by`, which is accepted silently.
 
 | Key | Values |
 | --- | --- |
