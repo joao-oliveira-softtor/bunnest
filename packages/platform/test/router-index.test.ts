@@ -14,6 +14,10 @@ type Handlers = {
   boom: (req: any, res: any, next: (err?: unknown) => void) => void;
   /** An error handler that records `err:<label>` and passes the error on. */
   err: (label: string) => (err: unknown, req: any, res: any, next: (err?: unknown) => void) => void;
+  /** An error handler that records `recover:<label>` and calls `next()` to resume the routes. */
+  recover: (
+    label: string,
+  ) => (err: unknown, req: any, res: any, next: (err?: unknown) => void) => void;
 };
 type Build = (r: Router, h: Handlers) => void;
 type Opts = { strict?: boolean; caseSensitive?: boolean };
@@ -30,6 +34,10 @@ function handlers(log: string[]): Handlers {
   h.err = (label) => (err, _req, _res, next) => {
     log.push(`err:${label}`);
     next(err);
+  };
+  h.recover = (label) => (_err, _req, _res, next) => {
+    log.push(`recover:${label}`);
+    next();
   };
   return h;
 }
@@ -332,6 +340,284 @@ describe('Router lookup order: registration while serving', () => {
       'body:Cannot GET /api/a',
     ]);
     expect(during(true)).toEqual(linear);
+  });
+});
+
+// Each scenario is small on purpose: with few layers, a layer the index forgets to offer shows up as
+// a missing handler instead of being masked by a broad `use('/api')` that also matches.
+const scenarios: { name: string; build: Build; paths: string[] }[] = [
+  {
+    name: 'non-ASCII literal, percent form and the Kelvin sign',
+    build: (r, h) => {
+      r.get('/api/café', h('cafe'));
+      r.get('/api/key', h('key'));
+    },
+    paths: [
+      '/api/café',
+      '/api/CAFÉ',
+      '/api/caf%C3%A9',
+      '/api/Caf%C3%A9',
+      '/api/Key',
+      '/api/key',
+      '/api/KEY',
+    ],
+  },
+  {
+    name: 'next(err) around indexed routes, in other buckets, with a recovering error layer',
+    build: (r, h) => {
+      r.use(h.err('before'));
+      r.get('/api/r1', h.boom);
+      r.use(h.err('between'));
+      r.get('/api/r1', h('after-boom'));
+      r.get('/other/z', h.boom);
+      r.use('/api', h.recover('api'));
+      r.get('/api/r1', h('resumed'));
+      r.get('/api/r2', h('r2'));
+      r.get('/other/z', h('other-resumed'));
+      r.use(h.err('last'));
+    },
+    paths: ['/api/r1', '/api/r2', '/other/z', '/other', '/api/r1/7'],
+  },
+  {
+    name: 'use("/x") alone with unrelated layers',
+    build: (r, h) => {
+      r.use('/x', h('use-x'));
+      r.get('/y/:id', h('y'));
+      r.get('/z', h('z'));
+    },
+    paths: ['/x', '/x/', '/x/y', '/xy', '/X/Y', '/y/1', '/z'],
+  },
+  {
+    name: 'three-level ancestor chain',
+    build: (r, h) => {
+      r.use('/a', h('use-a'));
+      r.use('/a/b', h('use-ab'));
+      r.get('/a/b/c/:id', h('abc'));
+      r.get('/a/b/c/d', h('abcd'));
+    },
+    paths: ['/a/b/c/5', '/a/b/c/d', '/a/b/x', '/a/x', '/a', '/a/b/c', '/A/B/C/5', '/b'],
+  },
+  {
+    name: 'boundaries of a prefix',
+    build: (r, h) => {
+      r.use('/api', h('use-api'));
+      r.get('/api/r1', h('r1'));
+      r.get('/api/r1/:id', h('r1id'));
+    },
+    paths: ['/apix', '/api.json', '/api%2Fr1', '/api/r1x', '/api/r1/', '/apix/r1', '/api/r1/x/y'],
+  },
+  {
+    name: 'use with trailing slashes and use("//")',
+    build: (r, h) => {
+      r.use('/api/', h('use-api-s'));
+      r.use('/api//', h('use-api-ss'));
+      r.use('//', h('use-ss'));
+      r.get('/q', h('q'));
+    },
+    paths: ['/api', '/api/', '/api//', '/api/x', '/', '//', '/q', '/api//x'],
+  },
+  {
+    name: 'a deep bucket exists but only a shallower use matches',
+    build: (r, h) => {
+      r.use('/api', h('use-api'));
+      r.get('/api/r1/deep/:id', h('deep'));
+    },
+    paths: ['/api/r1/deep/1', '/api/r1/other', '/api/r1', '/api/r1/deep'],
+  },
+  {
+    name: 'slashes everywhere',
+    build: (r, h) => {
+      r.get('/', h('root'));
+      r.get('/x', h('x'));
+      r.get('/api/r1', h('r1'));
+      r.get('/api/r1/:id', h('r1id'));
+      r.get('/api/echo/:v', h('echo'));
+    },
+    paths: [
+      '/x//',
+      '/x/',
+      '//x',
+      '///',
+      '/api///',
+      '/api/r1/7/',
+      '/api/r1/7//',
+      '/api/r1//7',
+      '//api/r1',
+      '/api/echo//',
+      '/api/echo/',
+    ],
+  },
+  {
+    name: 'Nest mount forms, groups and wildcards',
+    build: (r, h) => {
+      r.get('/cats{/*path}', h('cats'));
+      r.get('/cats/:id', h('cat'));
+      r.get('/a/b{/:x}', h('ab'));
+      r.get('/a/b:x', h('abx'));
+      r.get('/x/*s', h('xs'));
+      r.get('/x{/:v}/y', h('xvy'));
+    },
+    paths: [
+      '/cats',
+      '/cats/',
+      '/cats/1',
+      '/cats/1/2',
+      '/cats//x',
+      '/a/b',
+      '/a/b/c',
+      '/a/bz',
+      '/a/b/',
+      '/x',
+      '/x/q',
+      '/x/q/r',
+      '/x/y',
+      '/x/1/y',
+    ],
+  },
+  {
+    name: 'strict and caseSensitive flipped between add() calls',
+    build: (r, h) => {
+      r.strict = true;
+      r.get('/api/s', h('strict'));
+      r.use('/api/su', h('use-strict'));
+      r.strict = false;
+      r.get('/api/t', h('loose'));
+      r.caseSensitive = true;
+      r.get('/API/C', h('sens'));
+      r.use('/API/CU', h('use-sens'));
+      r.caseSensitive = false;
+      r.get('/api/c', h('insens'));
+    },
+    paths: [
+      '/api/s',
+      '/api/s/',
+      '/api/S',
+      '/api/t',
+      '/api/t/',
+      '/API/C',
+      '/api/C',
+      '/api/c',
+      '/API/c',
+      '/API/CU/x',
+      '/api/cu/x',
+      '/api/su/x/',
+    ],
+  },
+  {
+    name: 'a route added mid-request into a bucket that did not exist, and global/error layers',
+    build: (r, h) => {
+      r.get('/api/a', h('a'));
+      r.use((req: any, _res: any, next: () => void) => {
+        if (req.path === '/fresh/1') r.get('/fresh/:id', h('fresh'));
+        if (req.path === '/api/a') {
+          r.use(h('late-global'));
+          r.use(h.recover('late-recover'));
+        }
+        next();
+      });
+      r.get('/api/a', (_req, _res, next) => next(new Error('x')));
+      r.get('/api/a', h('after'));
+    },
+    paths: ['/fresh/1', '/fresh/2', '/api/a'],
+  },
+];
+
+describe('Router lookup order: scenarios, indexed equals linear', () => {
+  const configs: Opts[] = [
+    {},
+    { strict: true },
+    { caseSensitive: true },
+    { strict: true, caseSensitive: true },
+  ];
+  for (const { name, build, paths: scenarioPaths } of scenarios) {
+    it(name, () => {
+      const quiet = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        for (const opts of configs)
+          for (const method of ['GET', 'HEAD', 'POST'])
+            for (const path of scenarioPaths) {
+              const linear = visit(build, method, path, opts, false);
+              expect(
+                visit(build, method, path, opts, true),
+                `${method} ${path} ${JSON.stringify(opts)}`,
+              ).toEqual(linear);
+            }
+      } finally {
+        quiet.mockRestore();
+      }
+    });
+  }
+
+  it('pins the scenarios that matter most', () => {
+    const chain = scenarios[3]!;
+    expect(both(chain.build, 'GET', '/a/b/c/5')).toEqual([
+      'use-a{}',
+      'use-ab{}',
+      'abc{"id":"5"}',
+      'final:404',
+      'body:Cannot GET /a/b/c/5',
+    ]);
+    const errors = scenarios[1]!;
+    expect(both(errors.build, 'GET', '/api/r1')).toEqual([
+      'boom{}',
+      'err:between',
+      'recover:api',
+      'resumed{}',
+      'final:404',
+      'body:Cannot GET /api/r1',
+    ]);
+    const bound = scenarios[4]!;
+    expect(both(bound.build, 'GET', '/apix')).toEqual(['final:404', 'body:Cannot GET /apix']);
+    const mixed = scenarios[9]!;
+    expect(both(mixed.build, 'GET', '/api/s/')).toEqual(['final:404', 'body:Cannot GET /api/s/']);
+    expect(both(mixed.build, 'GET', '/api/t/')).toEqual([
+      'loose{}',
+      'final:404',
+      'body:Cannot GET /api/t/',
+    ]);
+    const fresh = scenarios[10]!;
+    expect(both(fresh.build, 'GET', '/fresh/1')).toEqual([
+      'fresh{"id":"1"}',
+      'final:404',
+      'body:Cannot GET /fresh/1',
+    ]);
+  });
+
+  it('sees use and error layers added after the first dispatch', () => {
+    const steps = (indexed: boolean) => {
+      const log: string[] = [];
+      const router = make(indexed);
+      const h = handlers(log);
+      router.get('/api/a', h('a'));
+      router.get('/other', h('other'));
+      run(router, log, 'GET', '/api/a/deep');
+      router.use('/api', h('late-use'));
+      router.use(h('late-global'));
+      run(router, log, 'GET', '/api/a/deep');
+      router.get('/api/a/deep', h.boom);
+      router.use('/api/a', h.recover('late-recover'));
+      router.use(h.err('late-err'));
+      const quiet = spyOn(console, 'error').mockImplementation(() => {});
+      run(router, log, 'GET', '/api/a/deep');
+      quiet.mockRestore();
+      return log;
+    };
+    const linear = steps(false);
+    expect(linear).toEqual([
+      'final:404',
+      'body:Cannot GET /api/a/deep',
+      'late-use{}',
+      'late-global{}',
+      'final:404',
+      'body:Cannot GET /api/a/deep',
+      'late-use{}',
+      'late-global{}',
+      'boom{}',
+      'recover:late-recover',
+      'final:404',
+      'body:Cannot GET /api/a/deep',
+    ]);
+    expect(steps(true)).toEqual(linear);
   });
 });
 
