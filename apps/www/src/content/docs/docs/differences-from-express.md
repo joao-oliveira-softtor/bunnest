@@ -22,9 +22,9 @@ sends `application/octet-stream` bytes. Express JSON-encodes a Buffer as `{"type
 
 `key`, `cert`, `ca`, `passphrase`, `requestCert`, `rejectUnauthorized`, `ciphers`, `serverName`, `ALPNProtocols` and the other `TLSOptions` of `Bun.serve` are passed through. Everything else is ignored with a warning: `pfx`, `minVersion`, `maxVersion`, `crl`, `ecdhCurve`, `honorCipherOrder`, `SNICallback` and so on. Bun cannot boot TLS from `pfx` alone (it would silently serve plain HTTP), so the adapter throws at startup when `httpsOptions` has no `key` and `cert`. Convert a `.pfx` to PEM files first.
 
-## `app.set` only configures views
+## `app.set` supports a subset of Express settings
 
-`app.set('views', ...)` and `app.set('view engine', ...)` work. Any other key (`trust proxy`, `etag`, ...) logs a warning and does nothing; pass `new BunAdapter({ trustProxy })` instead.
+`views`, `view engine`, `trust proxy`, `query parser`, `strict routing` and `case sensitive routing` work. Any other key (`etag`, ...) logs a warning and does nothing, except `x-powered-by`, which is accepted silently because the adapter never sends that header.
 
 ## `strict routing` and `case sensitive routing` only apply before routes exist
 
