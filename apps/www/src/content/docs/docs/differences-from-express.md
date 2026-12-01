@@ -44,6 +44,10 @@ Body-limit and charset failures surface as `PayloadTooLargeException` and `Unsup
 
 A user error with status `413` or `415` keeps its message even with `expose: false`; Express answers the status text.
 
+## Bun caps every request body, uploads included
+
+`Bun.serve()` rejects a body above `serve.maxRequestBodySize` (128 MiB by default) with `413` before multer sees it, and drops a connection idle longer than `serve.idleTimeout`. Express has neither cap. Raise them for large or slow [uploads](../file-upload/).
+
 ## `req.raw` does not exist
 
 Nest reads `req.raw` as a Node `IncomingMessage` for SSE. The Web `Request` is exposed as `req.native` instead.
