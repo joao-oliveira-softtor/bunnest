@@ -6,7 +6,14 @@ import type { BunFile } from 'bun';
 import type { BunRequest } from './request.js';
 import type { NextFunction } from './router.js';
 import { contentDisposition, sendStat, type SendOptions } from './send.js';
-import { isObject, lookupType, normalizeContentType, statusText } from './utils.js';
+import {
+  escapeHtml,
+  isObject,
+  lookupType,
+  negotiateRedirectType,
+  normalizeContentType,
+  statusText,
+} from './utils.js';
 
 export interface CookieOptions {
   maxAge?: number;
@@ -278,7 +285,9 @@ export class BunResponse extends Writable {
       const wire =
         this.noRanges && !this.isBodyless()
           ? this.fileBody!.stream().pipeThrough(new TransformStream())
-          : body;
+          : this.hasHeader('Transfer-Encoding') && !this.isBodyless() && !this.fileBody
+            ? chunkedBody(body as Buffer)
+            : body;
       this.commit(this.isBodyless() ? null : (wire as unknown as BodyInit), body);
     }
     callback();
@@ -429,10 +438,21 @@ export class BunResponse extends Writable {
   redirect(statusOrUrl: number | string, maybeUrl?: string): void {
     const status = typeof statusOrUrl === 'number' ? statusOrUrl : 302;
     const url = typeof statusOrUrl === 'number' ? (maybeUrl ?? '/') : statusOrUrl;
-    this.location(url);
+    const address = String(this.location(url).getHeader('Location'));
+    const note = `${statusText(status)}. Redirecting to `;
+    const type = negotiateRedirectType(this.req.headers.accept);
+    this.vary('Accept');
     this.statusCode = status;
-    this.type('txt');
-    this.send(`${statusText(status)}. Redirecting to ${url}`);
+    if (type === 'text/html') {
+      this.type('html');
+      this.send(
+        `<!DOCTYPE html><head><title>${statusText(status)}</title></head>` +
+          `<body><p>${note}${escapeHtml(address)}</p></body>`,
+      );
+    } else if (type) {
+      this.type('txt');
+      this.send(note + address);
+    } else this.send('');
   }
 
   json(body: unknown): this {
@@ -702,4 +722,20 @@ function serializeCookie(name: string, value: string, o: CookieOptions): string 
     str += `; SameSite=${sameSite[0]!.toUpperCase()}${sameSite.slice(1)}`;
   }
   return str;
+}
+
+/** Bun sends Content-Length for a body it knows whole; one that closes a turn later goes chunked. */
+function chunkedBody(body: Buffer): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+      setImmediate(() => {
+        try {
+          controller.close();
+        } catch {
+          // cancelled by the client
+        }
+      });
+    },
+  });
 }

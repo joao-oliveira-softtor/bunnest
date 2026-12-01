@@ -98,3 +98,38 @@ export function parseBytes(value: number | string | undefined, fallback: number)
   const mult = 1024 ** ['b', 'kb', 'mb', 'gb', 'tb', 'pb'].indexOf(unit);
   return Math.floor(n * mult);
 }
+
+export function escapeHtml(s: string): string {
+  return s.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
+}
+
+const REDIRECT_TYPES = ['text/plain', 'text/html'];
+
+/**
+ * The type `res.redirect()` answers in for an Accept header, as Express's `res.format()`
+ * with `text` and `html`: highest q first, then the order of the header. Undefined: neither.
+ * shortcut: no parameters or `+suffix` types, as the two candidates need none.
+ */
+export function negotiateRedirectType(accept: string | undefined): string | undefined {
+  const entries = (accept?.trim() ? accept : '*/*').split(',').map((part, index) => {
+    const [range = '', ...params] = part.trim().toLowerCase().split(';');
+    const q = params.map((p) => /^\s*q=([\d.]+)/.exec(p)?.[1]).find(Boolean);
+    return { range: range.trim(), q: q === undefined ? 1 : Number(q), index };
+  });
+  const matches = (range: string, type: string) =>
+    range === '*/*' ||
+    range === type ||
+    (range.endsWith('/*') && type.startsWith(range.slice(0, -1)));
+  return REDIRECT_TYPES.map((type, order) => {
+    const hit = entries
+      .filter((e) => matches(e.range, type))
+      .sort((a, b) => b.range.length - a.range.length)[0];
+    return { type, order, hit };
+  })
+    .filter((c) => c.hit && c.hit.q > 0)
+    .sort((a, b) => b.hit!.q - a.hit!.q || a.hit!.index - b.hit!.index || a.order - b.order)[0]
+    ?.type;
+}

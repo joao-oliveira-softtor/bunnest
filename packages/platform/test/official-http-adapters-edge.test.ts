@@ -1,5 +1,6 @@
 // Ported from the NestJS v12.6.3 integration suite (http-adapters: response-param,
-// foreign-exception-filters, wrapped-send, mount-paths; MIT).
+// foreign-exception-filters, wrapped-send, mount-paths, reserved-characters, transfer-encoding,
+// responses; MIT).
 import {
   type ArgumentsHost,
   Catch,
@@ -15,6 +16,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { throwError } from 'rxjs';
 import { bootstrap, type TestApp } from './helpers.js';
 import { MountPathsModule } from './official/mount-paths.module.js';
+import { ReservedCharactersModule } from './official/reserved-characters.module.js';
+import { ResponsesModule } from './official/responses.module.js';
+import { TransferEncodingModule } from './official/transfer-encoding.module.js';
 import { ResponseParamModule } from './official/response-param.module.js';
 import { sentBodies, WrappedSendModule } from './official/wrapped-send.module.js';
 import { markMiddleware } from './routing-apps.js';
@@ -218,5 +222,129 @@ describe('app.use() with a list of paths', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['x-middleware']).toBeUndefined();
+  });
+});
+
+// The middleware of a route sees every request the route serves. Express matches the text of its
+// routes in the request path as sent, so it answers the encoded forms with 404
+describe('Reserved characters in the text of routes', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await bootstrap(ReservedCharactersModule);
+  });
+
+  afterAll(() => t.close());
+
+  it('should run the middleware of a route for its plain path', async () => {
+    const avatar = await request(t).get('/avatars/alice-avatar@2x.png');
+    const sku = await request(t).get('/skus/42-color=red');
+
+    expect(avatar.status).toBe(200);
+    expect(avatar.body).toEqual({ user: 'alice' });
+    expect(avatar.headers['x-middleware']).toBe('ran');
+    expect(sku.status).toBe(200);
+    expect(sku.body).toEqual({ sku: '42', color: 'red' });
+    expect(sku.headers['x-middleware']).toBe('ran');
+  });
+
+  it.each(['/avatars/alice-avatar%402x.png', '/skus/42-color%3Dred', '/discounts/100%25'])(
+    'should answer "%s" with 404, as Express',
+    async (path) => {
+      const res = await request(t).get(path);
+
+      expect(res.status).toBe(404);
+    },
+  );
+});
+
+// A message with a "Transfer-Encoding" must not carry a "Content-Length" (RFC 9112)
+describe('Replies with a Transfer-Encoding set with @Header()', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await bootstrap(TransferEncodingModule);
+  });
+
+  afterAll(() => t.close());
+
+  it('should leave out the Content-Length for an object', async () => {
+    const res = await request(t).get('/chunked/object');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['transfer-encoding']).toBe('chunked');
+    expect(res.headers['content-length']).toBeUndefined();
+    expect(res.body).toEqual({ hello: 'world' });
+  });
+
+  it('should leave out the Content-Length for a string', async () => {
+    const res = await request(t).get('/chunked/text');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['transfer-encoding']).toBe('chunked');
+    expect(res.headers['content-length']).toBeUndefined();
+    expect(res.text).toBe('plain');
+  });
+});
+
+describe('Redirects and res.send()', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await bootstrap(ResponsesModule);
+  });
+
+  afterAll(() => t.close());
+
+  it('should let a request-scoped provider reach the response through req.res', async () => {
+    const res = await request(t).get('/request-scoped');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['x-from-provider']).toBe('yes');
+  });
+
+  it('should send @Redirect() with an encoded Location, a short note and "Vary: Accept"', async () => {
+    const res = await request(t).get('/redirect');
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('/target?from=a%20b');
+    expect(res.headers.vary).toBe('Accept');
+    expect(res.text).toBe('Found. Redirecting to /target?from=a%20b');
+  });
+
+  it('should send the note as HTML to clients that prefer it', async () => {
+    const res = await request(t).get('/redirect').set('accept', 'text/html');
+
+    expect(res.headers['content-type']).toMatch(/^text\/html/);
+    // The markup of Express 5.3
+    expect(res.text).toBe(
+      '<!DOCTYPE html><head><title>Found</title></head>' +
+        '<body><p>Found. Redirecting to /target?from=a%20b</p></body>',
+    );
+  });
+
+  it('should send no body in answer to HEAD', async () => {
+    const res = await request(t).head('/redirect');
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('/target?from=a%20b');
+    expect(res.text ?? '').toBe('');
+  });
+
+  it('should add the charset to a Content-Type set with @Header()', async () => {
+    const res = await request(t).get('/html-header');
+
+    expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
+    expect(res.text).toBe('<p>zażółć</p>');
+  });
+
+  it.each([
+    ['/send-number', '42'],
+    ['/send-boolean', 'true'],
+  ])('should send %s as JSON through res.send()', async (path, text) => {
+    const res = await request(t).get(path);
+
+    expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
+    expect(res.text).toBe(text);
   });
 });

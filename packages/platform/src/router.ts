@@ -2,6 +2,7 @@ import { METHODS } from 'node:http';
 import { match, parse, type MatchFunction } from 'path-to-regexp';
 import type { BunRequest } from './request.js';
 import type { BunResponse } from './response.js';
+import { escapeHtml } from './utils.js';
 
 export type NextFunction = (err?: unknown) => void;
 export type RequestHandler = (req: BunRequest, res: BunResponse, next: NextFunction) => unknown;
@@ -338,11 +339,4 @@ for (const verb of VERBS) {
     writable: true,
     configurable: true,
   });
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
-  );
 }
