@@ -26,10 +26,6 @@ sends `application/octet-stream` bytes. Express JSON-encodes a Buffer as `{"type
 
 `app.set('views', ...)` and `app.set('view engine', ...)` work. Any other key (`trust proxy`, `etag`, ...) logs a warning and does nothing; pass `new BunAdapter({ trustProxy })` instead.
 
-## Middleware errors: only parser and bad-path errors answer `400`
-
-A `SyntaxError` or `URIError` that middleware passes to `next(err)` without `status: 400` answers `500`, as in Express 5. Only body-parser failures and malformed request paths answer `400`.
-
 ## CORS preflight has no `Content-Length`
 
 The `204` answer to a preflight `OPTIONS` request carries no `content-length: 0` header, because Bun removes `Content-Length` from `204` responses (as RFC 9110 requires). Express sends it. Browsers do not care.
@@ -45,6 +41,8 @@ Exactly like Express, and unlike Fastify. A `@Get(':id')` declared above `@Get('
 ## `413` and `415` are mapped to Nest exceptions
 
 Body-limit and charset failures surface as `PayloadTooLargeException` and `UnsupportedMediaTypeException`, so your exception filters see them. Express leaves them as generic errors.
+
+A user error with status `413` or `415` keeps its message even with `expose: false`; Express answers the status text.
 
 ## `req.raw` does not exist
 
