@@ -18,6 +18,7 @@ import {
   type NestModule,
   NotFoundException,
   Scope,
+  type Type,
   UseFilters,
 } from '@nestjs/common';
 import {
@@ -53,7 +54,9 @@ describe('Request scope (official request-scope.spec)', () => {
   let t: TestApp;
 
   beforeAll(async () => {
-    t = await bootstrap(HelloModule.forRoot({ provide: 'META', useClass: Meta }));
+    t = await bootstrap(
+      HelloModule.forRoot({ provide: 'META', useClass: Meta }) as unknown as Type<unknown>,
+    );
     for (let i = 0; i < 3; i++) await (await t.fetch('/hello')).text();
   });
   afterAll(() => t?.close());
@@ -449,7 +452,7 @@ describe('Request payload of durable providers, HTTP (official durable-request-p
     private readonly tenants = new Map<string, ContextId>();
 
     attach(contextId: ContextId, request: { headers: Record<string, string> }) {
-      const tenantId = request.headers['x-tenant-id'];
+      const tenantId = request.headers['x-tenant-id']!;
       if (!this.tenants.has(tenantId)) {
         this.tenants.set(tenantId, ContextIdFactory.create());
       }
@@ -490,7 +493,7 @@ describe('Request payload of durable providers, HTTP (official durable-request-p
     public readonly name: string;
 
     constructor(@Inject(REQUEST) req: { headers: Record<string, string> }) {
-      this.name = req.headers['x-user'];
+      this.name = req.headers['x-user']!;
     }
   }
 

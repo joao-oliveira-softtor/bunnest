@@ -49,8 +49,8 @@ import { waitFor } from './official/support.js';
 const HOST = '127.0.0.1';
 /** A port the OS just freed: unlike a random pick, it is outside what open sockets hold. */
 async function freePort(): Promise<number> {
-  const probe = net.createServer().listen(0, HOST);
-  await new Promise((resolve) => probe.once('listening', resolve));
+  const probe = net.createServer();
+  await new Promise((resolve) => probe.listen(0, HOST, () => resolve(undefined)));
   const { port } = probe.address() as net.AddressInfo;
   await new Promise((resolve) => probe.close(resolve));
   return port;
