@@ -86,10 +86,19 @@ describe('httpsOptions without key and cert', () => {
       /key and cert/,
     );
   });
+
+  it.each([
+    ['empty key and cert lists in httpsOptions', { app: { httpsOptions: { key: [], cert: [] } } }],
+    ['an empty serve.tls list', { adapter: { serve: { tls: [] } as never } }],
+    ['a serve.tls list item without key and cert', { adapter: { serve: { tls: [{}] } as never } }],
+    ['a serve.tls object without key and cert', { adapter: { serve: { tls: {} } as never } }],
+  ])('refuses to boot plain HTTP with %s', async (_name, opts) => {
+    await expect(bootstrap(RootModule, opts)).rejects.toThrow(/key and cert/);
+  });
 });
 
 describe('adapter serve.tls as an array', () => {
-  it('leaves a per-hostname list untouched and skips the key and cert check', async () => {
+  it('leaves a valid per-hostname list untouched', async () => {
     const pair = await selfSigned();
     const t = await bootstrap(RootModule, {
       adapter: { serve: { tls: [{ ...pair, serverName: 'localhost' }] } as never },

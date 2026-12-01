@@ -216,13 +216,18 @@ export class BunAdapter extends AbstractHttpAdapter<
         this.logger.warn(`httpsOptions ignored, Bun's TLS does not support: ${ignored.join(', ')}`);
       }
       // A per-hostname TLS list in `serve.tls` wins untouched.
-      if (!Array.isArray(serve.tls)) {
-        serve.tls = { ...tls, ...serve.tls } as BunServeOptions['tls'];
-        const final = serve.tls as Record<string, unknown> | undefined;
-        // Bun.serve silently boots plain HTTP when the key or cert is missing (e.g. only `pfx`).
-        if (!final?.key || !final?.cert) {
-          throw new Error('httpsOptions needs both key and cert: Bun does not support pfx.');
-        }
+      if (!Array.isArray(serve.tls)) serve.tls = { ...tls, ...serve.tls } as BunServeOptions['tls'];
+    }
+    // Bun.serve silently boots plain HTTP when a key or cert is missing or empty (e.g. only
+    // `pfx`), while BunHttpServer reports https for any truthy `tls`.
+    if (serve.tls) {
+      const present = (v: unknown) => [v].flat().filter(Boolean).length > 0;
+      const items = (Array.isArray(serve.tls) ? serve.tls : [serve.tls]) as Record<
+        string,
+        unknown
+      >[];
+      if (!items.length || !items.every((i) => present(i?.key) && present(i?.cert))) {
+        throw new Error('httpsOptions needs both key and cert: Bun does not support pfx.');
       }
     }
     this.httpServer = new BunHttpServer(this.fetch, serve);
