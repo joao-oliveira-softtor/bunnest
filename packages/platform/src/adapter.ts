@@ -221,7 +221,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Bun.serve silently boots plain HTTP when a key or cert is missing or empty (e.g. only
     // `pfx`), while BunHttpServer reports https for any truthy `tls`.
     if (serve.tls) {
-      const present = (v: unknown) => [v].flat().filter(Boolean).length > 0;
+      const present = (v: unknown) =>
+        [v].flat().some((x) => x && (x as { length?: number }).length !== 0);
       const items = (Array.isArray(serve.tls) ? serve.tls : [serve.tls]) as Record<
         string,
         unknown

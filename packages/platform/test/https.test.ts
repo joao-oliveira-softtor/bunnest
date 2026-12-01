@@ -89,6 +89,10 @@ describe('httpsOptions without key and cert', () => {
 
   it.each([
     ['empty key and cert lists in httpsOptions', { app: { httpsOptions: { key: [], cert: [] } } }],
+    [
+      'empty key and cert buffers in httpsOptions',
+      { app: { httpsOptions: { key: Buffer.alloc(0), cert: Buffer.alloc(0) } } },
+    ],
     ['an empty serve.tls list', { adapter: { serve: { tls: [] } as never } }],
     ['a serve.tls list item without key and cert', { adapter: { serve: { tls: [{}] } as never } }],
     ['a serve.tls object without key and cert', { adapter: { serve: { tls: {} } as never } }],
