@@ -1,5 +1,3 @@
-import { createRequire } from 'node:module';
-
 export const isNil = (v: unknown): v is null | undefined => v === null || v === undefined;
 export const isObject = (v: unknown): v is object => !isNil(v) && typeof v === 'object';
 export const isFunction = (v: unknown): v is Function => typeof v === 'function';
@@ -197,17 +195,30 @@ export function loadOptional(pkg: string, message: string, load: (id: string) =>
   try {
     return load(pkg);
   } catch (error: any) {
-    if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') {
+    if (
+      error?.code === 'MODULE_NOT_FOUND' ||
+      error?.code === 'ERR_MODULE_NOT_FOUND' ||
+      // `bun build` replaces a require() it could not resolve with a throw that has no code
+      error?.message === `Cannot require module ${pkg}`
+    ) {
       throw new Error(message, { cause: error });
     }
     throw error;
   }
 }
 
+// The literal require() lets `bun build --compile` put qs in the executable; inside try/catch, a
+// missing qs is not a build error.
+function requireQs(): any {
+  try {
+    return require('qs');
+    // oxlint-disable-next-line no-useless-catch
+  } catch (error) {
+    throw error;
+  }
+}
+
 /** Loads the optional `qs` package; a missing one fails with the install command. */
-export function loadQs(
-  feature: string,
-  load: (id: string) => any = createRequire(import.meta.url),
-): any {
+export function loadQs(feature: string, load: (id: string) => any = requireQs): any {
   return loadOptional('qs', `${feature} needs the "qs" package: bun add qs`, load);
 }

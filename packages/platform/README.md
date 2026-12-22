@@ -99,6 +99,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser` and `setMessageParser()`; `verifyClient` refused at startup) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](https://joao-oliveira-softtor.github.io/bunnest/docs/websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
 | Multipart via `@UploadedFile()` and `FileInterceptor` & co. (install `multer`) | ✅ |
+| Single-file executables (`bun build --compile`, and `bun compile` on Bun 1.5+), with `multer`, `qs` and the view engines included when installed; view and static files stay on disk | ✅ |
 | Multipart via `req.native.formData()` (Web `Request`, limit via `serve.maxRequestBodySize`) | ✅ |
 
 ### Ecosystem packages
