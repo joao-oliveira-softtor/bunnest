@@ -77,6 +77,16 @@ function tlsServerPrototype(): object {
   return proto;
 }
 
+async function closeConnection(pending: Response | Promise<Response>): Promise<Response> {
+  const response = await pending;
+  try {
+    response.headers.set('connection', 'close');
+  } catch {
+    /* immutable headers */
+  }
+  return response;
+}
+
 /**
  * Wraps `Bun.serve()` in the parts of the Node `net.Server` API that Nest's
  * core touches: `listen`, `close`, `address`, and the `'error'`/`'listening'`
@@ -189,27 +199,28 @@ export class BunHttpServer extends EventEmitter {
     };
   }
 
-  private async handle(request: Request, server: Server<unknown>) {
+  private handle(
+    request: Request,
+    server: Server<unknown>,
+  ): Response | Promise<Response | undefined> | undefined {
     const hook = this.hookFor(request);
-    if (hook) {
-      const handled = await hook.fetch(request, server);
-      // true: the upgrade went through and Bun must get `undefined` back.
-      if (handled === true) return undefined;
-      if (handled) return handled;
-    }
+    return hook ? this.handleUpgrade(hook, request, server) : this.respond(request, server);
+  }
+
+  private async handleUpgrade(hook: BunUpgradeHook, request: Request, server: Server<unknown>) {
+    const handled = await hook.fetch(request, server);
+    // true: the upgrade went through and Bun must get `undefined` back.
+    if (handled === true) return undefined;
+    return handled || this.respond(request, server);
+  }
+
+  private respond(request: Request, server: Server<unknown>): Response | Promise<Response> {
     // Only requests that arrive while draining close their connection: one already in flight
     // keeps it, so a request queued behind it on that connection still gets an answer
     // (the 503 of return503OnClosing), as with Express.
     const draining = this.closing;
-    const response = await this.fetchHandler(request, server);
-    if (draining) {
-      try {
-        response.headers.set('connection', 'close');
-      } catch {
-        /* immutable headers */
-      }
-    }
-    return response;
+    const response = this.fetchHandler(request, server);
+    return draining ? closeConnection(response) : response;
   }
 
   private failListen(err: Error, callback?: (err?: Error) => void): void {

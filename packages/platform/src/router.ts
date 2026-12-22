@@ -14,12 +14,19 @@ export type ErrorRequestHandler = (
 ) => unknown;
 export type AnyHandler = RequestHandler | ErrorRequestHandler;
 
+/**
+ * A handler may carry this predicate: when it returns `true` for a request, the handler would only
+ * call `next()`, so the router moves on without calling it, or even matching its path.
+ */
+export const PASSES = Symbol('bunnest.passes');
+
 interface Layer {
   /** Upper-case verb, or `null` for every method. */
   method: string | null;
   path: string | null;
   matcher: MatchFunction<Record<string, string>> | null;
   handler: Function;
+  passes?: (req: BunRequest) => boolean;
   isError: boolean;
   /** Express' `req.route` for a route layer: its path and methods (every method for `all()`). */
   route?: { path: string; methods: Record<string, true> };
@@ -170,6 +177,9 @@ function loosenedPattern(path: string | null, end: boolean, strict: boolean): st
   return end && strict ? path! : path!.replace(/\/+$/, '') || '/';
 }
 
+const decodeParam = (value: string): string =>
+  value.includes('%') ? decodeURIComponent(value) : value;
+
 function buildMatcher(
   pattern: string | null,
   end: boolean,
@@ -181,7 +191,7 @@ function buildMatcher(
     end,
     sensitive,
     trailing: end ? !strict : true,
-    decode: decodeURIComponent,
+    decode: decodeParam,
   });
 }
 
@@ -269,7 +279,8 @@ export class Router {
     const matcher = buildMatcher(pattern, end, this.caseSensitive, this.strict);
     const isError = handler.length === 4;
     const bucket = pattern === null || isError ? undefined : bucketOf(pattern, end);
-    this.layers.push({ method, path, matcher, handler, isError, bucket });
+    const passes = (handler as { [PASSES]?: Layer['passes'] })[PASSES];
+    this.layers.push({ method, path, matcher, handler, passes, isError, bucket });
     this.version++;
     this.lookup = undefined;
   }
@@ -338,6 +349,7 @@ export class Router {
         if (order) index = order[pos++]!;
         const layer = layers[index++]!;
         if (!eligible(layer, err, method)) continue;
+        if (layer.passes?.(req)) continue;
         let params: Record<string, string> | null;
         try {
           params = matchParams(layer, path, req, maxParamLength);

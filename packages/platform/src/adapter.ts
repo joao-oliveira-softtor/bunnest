@@ -23,7 +23,7 @@ import proxyAddr from 'proxy-addr';
 import { createBodyParser, type BodyParserOptions, type ParserType } from './body-parser.js';
 import { BunRequest } from './request.js';
 import { BunResponse } from './response.js';
-import { Router, type NextFunction, type RequestHandler } from './router.js';
+import { PASSES, Router, type NextFunction, type RequestHandler } from './router.js';
 import { BunHttpServer, type BunServeOptions } from './server.js';
 import { serveStatic, type StaticOptions } from './static.js';
 import { addLeadingSlash, isNil, isObject, loadQs, stripEndSlash } from './utils.js';
@@ -153,8 +153,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
     this.trustProxy = compileTrust(trustProxy);
     this.queryParser = querystringParser;
-    this.router.use((req: BunRequest, res: BunResponse, next: NextFunction) => {
-      req.app = this.appRef;
+    const hooks = (req: BunRequest, res: BunResponse, next: NextFunction) => {
       if (this.onResponseHook) {
         res.on('finish', async () => {
           try {
@@ -166,7 +165,9 @@ export class BunAdapter extends AbstractHttpAdapter<
       }
       if (this.onRequestHook) this.runRequestHook(req, res, next);
       else next();
-    });
+    };
+    const passes = () => this.onRequestHook === undefined && this.onResponseHook === undefined;
+    this.router.use(Object.assign(hooks, { [PASSES]: passes }));
   }
 
   /** Same contract as ExpressAdapter: only the first completion advances; later errors are logged. */
@@ -209,6 +210,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       trustProxy: this.trustProxy,
       querystringParser: this.queryParser,
     });
+    req.app = this.appRef;
     const res = new BunResponse(req);
     req.res = res;
     if (this.views.configured) res.viewRenderer = (view, data) => this.renderView(res, view, data);
@@ -305,12 +307,11 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   private fixErrorContentType(response: BunResponse, payload: unknown, statusCode?: number): void {
     const contentType = response.getHeader('Content-Type');
+    if (typeof contentType !== 'string' || isJsonContentType(contentType)) return;
     const bodyStatus = (payload as { statusCode?: number })?.statusCode;
     if (
-      typeof contentType === 'string' &&
-      !isJsonContentType(contentType) &&
-      (bodyStatus! >= HttpStatus.BAD_REQUEST ||
-        (isObject(payload) && !isNil(statusCode) && statusCode >= HttpStatus.BAD_REQUEST))
+      bodyStatus! >= HttpStatus.BAD_REQUEST ||
+      (isObject(payload) && !isNil(statusCode) && statusCode >= HttpStatus.BAD_REQUEST)
     ) {
       this.logger.warn(
         "Content-Type doesn't match Reply body, you might need a custom ExceptionFilter for non-JSON responses",
@@ -327,7 +328,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     const payload = errorBodyFor(response, body);
     this.fixErrorContentType(response, payload, statusCode);
-    if (Buffer.isBuffer(payload) || payload instanceof Uint8Array) return response.send(payload);
+    if (payload instanceof Uint8Array) return response.send(payload);
     return isObject(payload) ? response.json(payload) : response.send(String(payload));
   }
 

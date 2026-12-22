@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
-import { Readable } from 'node:stream';
 import type { Server, SocketAddress } from 'bun';
 import proxyAddr from 'proxy-addr';
+import { LazyReadable } from './lazy-stream.js';
 import type { BunResponse } from './response.js';
 import { parseQuery } from './utils.js';
 
@@ -68,55 +68,55 @@ export interface BunRequestInit {
  * stream-based middleware (multipart parsers, etc.) can consume the body.
  *
  * Everything that is not needed on the hot path (`query`, `headers`, `socket`,
- * `ip`, `hostname`, the abort listener) is computed lazily on first access.
+ * `ip`, `hostname`, the abort listener, the stream state) is computed lazily on first access.
  *
  * The underlying Web `Request` is exposed as `native` (not `raw`: Nest reads
  * `req.raw` as a Node `IncomingMessage` for SSE).
  */
-export class BunRequest extends Readable {
+export class BunRequest extends LazyReadable {
   readonly native: Request;
   readonly method: string;
   /** Path + query string, e.g. `/users?limit=5`. Same as `originalUrl` (no router mounting). */
   url: string;
   readonly originalUrl: string;
   readonly path: string;
-  baseUrl = '';
+  declare baseUrl: string;
   params: Record<string, string> = {};
   body: unknown = undefined;
-  rawBody?: Buffer;
-  readonly signal: AbortSignal;
-  readonly httpVersion = '1.1';
-  readonly httpVersionMajor = 1;
-  readonly httpVersionMinor = 1;
+  declare rawBody?: Buffer;
+  declare readonly httpVersion: '1.1';
+  declare readonly httpVersionMajor: 1;
+  declare readonly httpVersionMinor: 1;
   /** Set by the router when a route was skipped only because a parameter exceeded `maxParamLength`. */
-  paramTooLong?: boolean;
-  aborted = false;
-  complete = false;
+  declare paramTooLong?: boolean;
+  declare aborted: boolean;
+  declare complete: boolean;
   res?: BunResponse;
   /** The application, as far as Express's `req.app` goes: its `locals` (see `setLocal`). */
   app?: { locals: Record<string, unknown> };
   /** Set by third-party middleware (sessions, uploads). */
-  session?: unknown;
-  file?: unknown;
-  files?: unknown;
+  declare session?: unknown;
+  declare file?: unknown;
+  declare files?: unknown;
   [key: string]: unknown;
 
   private readonly search: string;
   private readonly trustProxy: boolean | ((addr: string, hop: number) => boolean);
   private readonly querystringParser?: (str: string) => Record<string, any>;
   private readonly server: Server<unknown> | null;
-  private streamReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  private abortWatched = false;
-  private _query?: Record<string, any>;
-  private _headers?: Record<string, string>;
-  private _socket?: BunSocket;
-  private _remote?: SocketAddress | null;
+  declare private streamReader: ReadableStreamDefaultReader<Uint8Array> | null;
+  declare private abortWatched: boolean;
+  /** `hasBody()` as the native headers tell it; unused once the header map is built. */
+  declare private _hasBody?: boolean;
+  declare private _query?: Record<string, any>;
+  declare private _headers?: Record<string, string>;
+  declare private _socket?: BunSocket;
+  declare private _remote?: SocketAddress | null;
 
   constructor(native: Request, init: BunRequestInit = {}) {
     super();
     this.native = native;
     this.method = native.method.toUpperCase();
-    this.signal = native.signal;
     this.trustProxy = init.trustProxy ?? false;
     this.querystringParser = init.querystringParser;
     this.server = init.server ?? null;
@@ -130,6 +130,10 @@ export class BunRequest extends Readable {
     this.search = q === -1 ? '' : rest.slice(q);
     this.url = rest;
     this.originalUrl = rest;
+  }
+
+  get signal(): AbortSignal {
+    return this.native.signal;
   }
 
   /** Express 5 "simple" query parsing, computed on first access. */
@@ -300,6 +304,19 @@ export class BunRequest extends Readable {
   }
 }
 
+// Starting values of the fields most requests never write. On the prototype (hence `declare` in the
+// class, which emits no field) they cost nothing per request; a write creates the own property.
+Object.assign(BunRequest.prototype, {
+  baseUrl: '',
+  httpVersion: '1.1',
+  httpVersionMajor: 1,
+  httpVersionMinor: 1,
+  aborted: false,
+  complete: false,
+  streamReader: null,
+  abortWatched: false,
+});
+
 function hostOf(url: string): string {
   const start = url.indexOf('//') + 2;
   const end = url.indexOf('/', start);
@@ -312,13 +329,23 @@ export function stripPort(host: string): string {
   return i === -1 ? host : host.slice(0, i);
 }
 
-export function hasBody(req: BunRequest): boolean {
-  // A middleware may have edited the built header map; otherwise skip building it.
+/** One request header, without building the whole `req.headers` map for it. */
+export function headerOf(req: BunRequest, name: string): string | undefined {
+  // A middleware may have edited the built header map, so it wins.
   const built = req['_headers'];
-  if ((built ? built['transfer-encoding'] : req.native.headers.get('transfer-encoding')) != null)
-    return true;
-  const len = built ? built['content-length'] : req.native.headers.get('content-length');
-  if (len != null) return !Number.isNaN(Number(len)); // type-is: Content-Length: 0 is a body
+  return built ? built[name] : (req.native.headers.get(name) ?? undefined);
+}
+
+export function hasBody(req: BunRequest): boolean {
+  if (req['_headers']) return detectBody(req);
+  return (req['_hasBody'] ??= detectBody(req));
+}
+
+function detectBody(req: BunRequest): boolean {
+  const len = headerOf(req, 'content-length');
+  if (len != null && !Number.isNaN(Number(len))) return true; // type-is: Content-Length: 0 is a body
+  if (headerOf(req, 'transfer-encoding') != null) return true;
+  if (len != null) return false;
   // In-process requests (adapter.fetch) carry no Content-Length; trust the Web Request.
   return req.native.body !== null;
 }
