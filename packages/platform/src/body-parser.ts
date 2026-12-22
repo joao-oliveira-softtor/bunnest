@@ -222,15 +222,16 @@ function parseJson(text: string, strict: boolean): unknown {
   }
 }
 
+const utf8 = new TextDecoder();
 const tooLarge = () => new HttpError(413, 'request entity too large', 'entity.too.large');
 
-/** The fast path of `readBody`: the body as text, with no copy of its bytes. */
+/** The fast path of `readBody`: a UTF-8 body, decoded in one step. */
 async function readText(req: BunRequest, limit: number): Promise<string> {
   checkDeclaredLength(req, limit);
-  const text = await req.native.text();
-  // Content-Length understates it on a Request someone rebuilt; a UTF-16 unit is at most 3 bytes
-  if (text.length * 3 > limit && Buffer.byteLength(text) > limit) throw tooLarge();
-  return text;
+  // bytes, not text(): Content-Length understates them on a Request someone rebuilt
+  const bytes = await req.native.arrayBuffer();
+  if (bytes.byteLength > limit) throw tooLarge();
+  return utf8.decode(bytes);
 }
 
 /** Whether Bun's HTTP server enforces the declared `Content-Length`: not so for `adapter.fetch()`. */

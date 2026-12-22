@@ -90,4 +90,20 @@ describe('body parsers: bodyless and rewritten-header requests', () => {
     );
     expect(res.status).toBe(413);
   });
+
+  it('measures the bytes received, not the text decoded from them', async () => {
+    await boot();
+    // each invalid byte decodes to U+FFFD, three bytes long: 40 kB here, over 100 kB re-encoded
+    const body = Buffer.concat([
+      Buffer.from('{"a":"'),
+      Buffer.alloc(40_000, 0xff),
+      Buffer.from('"}'),
+    ]);
+    const res = await t.json('/items', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(res.status).toBe(201);
+  });
 });
