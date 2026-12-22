@@ -74,4 +74,47 @@ describe('body parsers: bodyless and rewritten-header requests', () => {
     });
     expect(res.body).toEqual({ body: { b: 2 }, is: 'json' });
   });
+
+  // e.g. a wrapper that decompresses the body and keeps the original headers
+  it('applies the limit to what it reads when Content-Length understates it', async () => {
+    await boot();
+    const server = { requestIP: () => null, timeout() {} } as any;
+    const res = await t.adapter.fetch(
+      new Request('http://localhost/items', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': '10' },
+        // two bytes per character: over 100 kB in bytes, under it in characters
+        body: JSON.stringify({ a: 'é'.repeat(60_000) }),
+      }),
+      server,
+    );
+    expect(res.status).toBe(413);
+  });
+
+  it('measures the bytes received, not the text decoded from them', async () => {
+    await boot();
+    // each invalid byte decodes to U+FFFD, three bytes long: 40 kB here, over 100 kB re-encoded
+    const body = Buffer.concat([
+      Buffer.from('{"a":"'),
+      Buffer.alloc(40_000, 0xff),
+      Buffer.from('"}'),
+    ]);
+    const res = await t.json('/items', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it('accepts a body of exactly the limit, 100 kB', async () => {
+    await boot();
+    const body = `{"a":"${'x'.repeat(100 * 1024 - 8)}"}`;
+    const res = await t.json('/items', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(res.status).toBe(201);
+  });
 });

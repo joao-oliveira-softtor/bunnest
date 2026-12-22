@@ -103,8 +103,8 @@ function isFailure(err: unknown): boolean {
 }
 
 /** Error layers see only `next(err)`, other layers only a clean `next()`, and the method must fit. */
-function eligible(layer: Layer, err: unknown, method: string): boolean {
-  return layer.isError === isFailure(err) && methodMatches(layer, method);
+function eligible(layer: Layer, err: unknown, method: string, req: BunRequest): boolean {
+  return layer.isError === isFailure(err) && methodMatches(layer, method) && !layer.passes?.(req);
 }
 
 function tagDecodeError(e: unknown): unknown {
@@ -348,8 +348,7 @@ export class Router {
       while (order ? pos < order.length : index < layers.length) {
         if (order) index = order[pos++]!;
         const layer = layers[index++]!;
-        if (!eligible(layer, err, method)) continue;
-        if (layer.passes?.(req)) continue;
+        if (!eligible(layer, err, method, req)) continue;
         let params: Record<string, string> | null;
         try {
           params = matchParams(layer, path, req, maxParamLength);

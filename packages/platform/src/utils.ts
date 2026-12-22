@@ -32,7 +32,7 @@ export function parseQuery(search: string): Record<string, string | string[]> {
 /** No percent-escape, no `+`, ASCII only. */
 const PLAIN_QUERY = /^[\x20-\x24\x26-\x2a\x2c-\x7e]*$/;
 
-function addPair(out: Record<string, string | string[]>, key: string, value: string): void {
+export function addPair(out: Record<string, string | string[]>, key: string, value: string): void {
   const existing = Object.hasOwn(out, key) ? out[key] : undefined;
   if (existing === undefined) out[key] = value;
   else if (Array.isArray(existing)) existing.push(value);
