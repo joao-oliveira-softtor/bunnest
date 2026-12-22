@@ -106,4 +106,15 @@ describe('body parsers: bodyless and rewritten-header requests', () => {
     });
     expect(res.status).toBe(201);
   });
+
+  it('accepts a body of exactly the limit, 100 kB', async () => {
+    await boot();
+    const body = `{"a":"${'x'.repeat(100 * 1024 - 8)}"}`;
+    const res = await t.json('/items', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(res.status).toBe(201);
+  });
 });
