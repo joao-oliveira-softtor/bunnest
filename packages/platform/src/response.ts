@@ -55,6 +55,7 @@ type Mode = 'idle' | 'buffered' | 'streaming';
 
 const EMPTY_STATUSES = new Set([204, 205, 304]);
 const EMPTY_BODY = new Uint8Array(0);
+const ignore = () => {};
 /** Bytes queued for the socket before `_write` holds its callback (backpressure). */
 const STREAM_HWM = 64 * 1024;
 
@@ -274,7 +275,7 @@ export class BunResponse extends LazyWritable {
   // ---- Writable internals -----------------------------------------------------
 
   override write(chunk: any, encoding?: any, cb?: any): boolean {
-    this.destroyEnded(chunk);
+    this.hearLateWrite(chunk);
     if (this.mode === 'idle') {
       if (this.headWritten) this.flushHeaders();
       else this._implicitHeader();
@@ -283,7 +284,7 @@ export class BunResponse extends LazyWritable {
   }
 
   override end(chunk?: any, encoding?: any, cb?: any): this {
-    this.destroyEnded(chunk);
+    this.hearLateWrite(chunk);
     if (this.mode === 'idle') {
       if (this.canEndDirect(chunk, encoding, cb)) return this.endDirect(chunk);
       this.mode = 'buffered';
@@ -293,14 +294,12 @@ export class BunResponse extends LazyWritable {
   }
 
   /**
-   * Data written after `endDirect` reaches a stream that, had it existed, would be destroyed by now:
-   * create it that way, or the unheard `write after end` kills the process.
+   * A whole-body reply (`mode` is `buffered` only once `end()` was called) is already decided, so a
+   * late write is a handler bug to report to whoever listens, not to kill the process with.
    */
-  private destroyEnded(chunk: unknown): void {
-    if (!this.endedDirect || this.streamReady || chunk == null || typeof chunk === 'function')
-      return;
-    this.createStream();
-    this.destroy();
+  private hearLateWrite(chunk: unknown): void {
+    if (this.mode !== 'buffered' || chunk == null || typeof chunk === 'function') return;
+    if (!this.listeners('error').includes(ignore)) super.on('error', ignore);
   }
 
   /** Whether this `end()` can skip the Writable with no difference a caller could observe. */
