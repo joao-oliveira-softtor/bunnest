@@ -7,6 +7,30 @@ import BenchChart from '../../../components/BenchChart.astro';
 
 <BenchChart />
 
+## 1.0.0-rc.3
+
+rc.3 creates the Node streams of a request only when something uses them, and sends a reply made in one go straight into the `Response`. All ratios below come from one machine under WSL2 (not bare metal), Bun 1.4.5, `oha` 1.17.0, 64 connections, 5-second runs, so no req/s figures are published.
+
+Throughput, six rounds, each adapter in its own process with the order rotated:
+
+| | GET /users/:id | POST /users |
+| --- | ---: | ---: |
+| rc.3 compared with rc.2 | +20% | +25% |
+| compared with `platform-express` | 1.6x | 1.7x |
+| compared with `platform-fastify` | 1.26x | 1.23x |
+| compared with `platform-node` | 1.13x | 1.18x |
+
+The rc.2 row compares the medians of alternated runs; the others are medians of the per-round ratios. The Bun adapter led every adapter in all six POST rounds. On GET it led Express in all six and Fastify and `platform-node` in four of six, so that lead is the less certain one.
+
+CPU time per request through the Nest pipeline, rc.3 compared with rc.2 (`bun bench/hot-path.ts --server`, 30 paired slices of 10,000 requests):
+
+| Request | Less CPU |
+| --- | ---: |
+| GET, JSON reply | 23% |
+| GET with a param and a query | 27% |
+| POST, 1 KB JSON | 30% |
+| 404 | 35% |
+
 ## What is measured
 
 One Nest controller with two routes:
@@ -46,7 +70,7 @@ The ordering matches the chart above, with smaller gaps: the Bun adapter leads F
 
 ## Later measurements
 
-Three later measurements, all adapters again on the Bun runtime, one on a 6-vCPU VPS with `oha` and two under WSL, none on bare metal, did not reproduce the 3-7% lead over Fastify shown above. Against `@nestjs/platform-fastify` and `@nestjs/platform-node` the difference stayed within run-to-run noise, in both directions. The lead over Express held in every run and was larger than above: about 1.5x (1.35x to 1.7x depending on the run and route), and 2x to 2.5x with 240 routes registered. The chart and the table above stay as measured; new numbers will be published after a bare-metal run.
+Before rc.3, three measurements later than the chart, all adapters again on the Bun runtime, one on a 6-vCPU VPS with `oha` and two under WSL, none on bare metal, did not reproduce the 3-7% lead over Fastify shown above. Against `@nestjs/platform-fastify` and `@nestjs/platform-node` the difference stayed within run-to-run noise, in both directions. The lead over Express held in every run and was larger than above: about 1.5x (1.35x to 1.7x depending on the run and route), and 2x to 2.5x with 240 routes registered. The chart and the table above stay as measured; new numbers will be published after a bare-metal run.
 
 ## Reading the numbers
 
@@ -54,4 +78,4 @@ Three later measurements, all adapters again on the Bun runtime, one on a 6-vCPU
 - The gap between adapters is the platform layer: request and response objects, routing, body parsing. That is where the Bun adapter gains on Express by avoiding `node:http` emulation.
 - The POST scenario exercises body parsing. An early version of the adapter read bodies through `body.getReader()` and managed 26k req/s; switching to `arrayBuffer()` for bodies with a `Content-Length` took it to 98k.
 
-Numbers vary by machine. The lead over Express has been stable across runs; the order among the Bun adapter, Fastify and `@nestjs/platform-node` has not.
+Numbers vary by machine. The lead over Express has been stable across runs. The lead over Fastify and `@nestjs/platform-node` was within noise before rc.3 and has been measured on one machine since.

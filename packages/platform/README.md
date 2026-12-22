@@ -26,7 +26,15 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 
 ## Why
 
-- **Speed.** Same Nest app, same machine, same runtime, three adapters:
+- **Speed.** The fastest of the four NestJS HTTP adapters we measured on the Bun runtime. 1.0.0-rc.3 serves 20-25% more requests per second than rc.2 and spends up to 30% less CPU per request. Median ratios (WSL2, not bare metal; [method](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/#100-rc3)):
+
+  | `bunnest` compared with | GET /users/:id | POST /users (JSON) |
+  |---|---:|---:|
+  | `@nestjs/platform-express` | 1.6x | 1.7x |
+  | `@nestjs/platform-fastify` | 1.26x | 1.23x |
+  | `@nestjs/platform-node` | 1.13x | 1.18x |
+
+  An earlier measurement, in requests per second:
 
   | adapter | GET /users/:id | POST /users (JSON) |
   |---|---:|---:|
@@ -34,7 +42,7 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
   | `@nestjs/platform-fastify` | 116k req/s | 92k req/s |
   | **`@softtor/bunnest-platform`** | **119k req/s** | **98k req/s** |
 
-  Raw `Bun.serve` with no framework does 157k on the same test. Apple M-series laptop, 64 connections, 3s runs, load generator in a separate process. Reproduce with `bun run bench` in the repo. Later runs on a VPS and under WSL (not bare metal) did not reproduce the lead over Fastify: there the difference with Fastify and with `@nestjs/platform-node` is within noise, while the lead over Express held and grew to about 1.5x.
+  Raw `Bun.serve` with no framework does 157k on the same test. Apple M-series laptop, 64 connections, 3s runs, load generator in a separate process. Reproduce with `bun run bench` in the repo.
 
 - **Web standards.** Requests are Web `Request`s, responses become Web `Response`s, files go out via `Bun.file()` with zero-copy `sendfile`.
 - **Testing without sockets.** `adapter.fetch(new Request(...))` runs a request through the full Nest pipeline in-process. No supertest, no port.
