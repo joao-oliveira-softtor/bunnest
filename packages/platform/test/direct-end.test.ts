@@ -116,6 +116,33 @@ describe('a response ended in one go', () => {
     expect(errors).toEqual(['ERR_STREAM_WRITE_AFTER_END']);
   });
 
+  // HEAD and an on-headers wrapper go through the Writable: a double reply must not kill there either
+  const behindWriteHead = () => {
+    const { res } = make();
+    const writeHead = res.writeHead;
+    res.writeHead = function (this: BunResponse, ...args: Parameters<typeof writeHead>) {
+      return writeHead.apply(this, args);
+    } as typeof writeHead;
+    return res;
+  };
+  it.each<[string, () => BunResponse, string]>([
+    ['a HEAD request', () => make({ method: 'HEAD' }).res, ''],
+    ['a writeHead() wrapper', behindWriteHead, 'x'],
+  ])('ignores a second reply in the same turn on %s', async (_, create, body) => {
+    for (const again of [
+      (res: BunResponse) => res.send('y'),
+      (res: BunResponse) => res.json({ a: 1 }),
+      (res: BunResponse) => res.write('y'),
+      (res: BunResponse) => res.end('y'),
+    ]) {
+      const res = create();
+      res.send('x');
+      again(res);
+      await tick();
+      expect(await (await res.response).text()).toBe(body);
+    }
+  });
+
   it('lists the header names', () => {
     const { res } = make();
     res.setHeader('X-One', '1');
@@ -186,6 +213,11 @@ class EchoController {
   @Post()
   echo(@Body() body: unknown) {
     return { body };
+  }
+  @Get('twice')
+  twice(@Res() res: BunResponse) {
+    res.send('x');
+    res.send('y');
   }
   @Get('stream-after')
   streamAfter(@Req() req: BunRequest, @Res() res: BunResponse) {
@@ -275,6 +307,31 @@ describe('request and response hooks', () => {
     await tick();
     await t.close();
     expect(calls).toEqual(['request', 'response']);
+  });
+});
+
+describe('a handler that replies twice', () => {
+  it.each<[string, string, boolean]>([
+    ['to a HEAD request', 'HEAD', false],
+    ['behind a middleware that wraps writeHead()', 'GET', true],
+  ])('leaves the server up %s', async (_, method, wrap) => {
+    const t = await bootstrap(EchoModule, {
+      configure: (app) => {
+        if (!wrap) return;
+        app.use((_req: unknown, res: BunResponse, next: () => void) => {
+          const writeHead = res.writeHead;
+          res.writeHead = function (this: BunResponse, ...args: Parameters<typeof writeHead>) {
+            return writeHead.apply(this, args);
+          } as typeof writeHead;
+          next();
+        });
+      },
+    });
+    const first = await t.fetch('/twice', { method });
+    expect(await first.text()).toBe(method === 'HEAD' ? '' : 'x');
+    await tick();
+    expect((await t.fetch('/stream-after')).status).toBe(200);
+    await t.close();
   });
 });
 
