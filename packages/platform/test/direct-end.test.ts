@@ -143,6 +143,23 @@ describe('a response ended in one go', () => {
     }
   });
 
+  it('adds one error listener however many late writes there are', async () => {
+    const { res } = make({ method: 'HEAD' });
+    res.send('x');
+    for (let i = 0; i < 20; i++) res.write('y');
+    await tick();
+    expect(res.listenerCount('error')).toBe(1);
+  });
+
+  // pipe() listens for 'error' itself and re-emits it if it was the only one listening
+  it('survives a stream piped into a finished reply', async () => {
+    const { res } = make({ method: 'HEAD' });
+    res.send('x');
+    Readable.from(['y', 'z']).pipe(res);
+    await tick();
+    expect(res.writableEnded).toBe(true);
+  });
+
   it('lists the header names', () => {
     const { res } = make();
     res.setHeader('X-One', '1');

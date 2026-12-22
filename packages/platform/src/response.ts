@@ -299,7 +299,7 @@ export class BunResponse extends LazyWritable {
    */
   private hearLateWrite(chunk: unknown): void {
     if (this.mode !== 'buffered' || chunk == null || typeof chunk === 'function') return;
-    super.on('error', ignore);
+    if (!this.listeners('error').includes(ignore)) super.on('error', ignore);
   }
 
   /** Whether this `end()` can skip the Writable with no difference a caller could observe. */
