@@ -8,7 +8,7 @@ Run [NestJS](https://nestjs.com) natively on the [Bun](https://bun.com) runtime:
 
 **[Documentation](https://joao-oliveira-softtor.github.io/bunnest/docs/getting-started/)** · [Compatibility](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/) · [Benchmarks](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/) · [Roadmap](https://joao-oliveira-softtor.github.io/bunnest/docs/roadmap/)
 
-1,155 of 1,155 applicable cases of the official NestJS 12.6.3 integration suite [have a test here](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#conformance-with-the-nestjs-test-suite). Faster than `@nestjs/platform-express` (about 1.5x in our latest measurements) and on par with `@nestjs/platform-fastify` and `@nestjs/platform-node` ([benchmarks](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/)).
+1,155 of 1,155 applicable cases of the official NestJS 12.6.3 integration suite [have a test here](https://joao-oliveira-softtor.github.io/bunnest/docs/compatibility/#conformance-with-the-nestjs-test-suite). The fastest of the four NestJS HTTP adapters we measured on the Bun runtime (this one, `platform-express`, `platform-fastify` and `platform-node`). On a 6-vCPU VPS with Bun 1.5.0, 1.0.0-rc.3 served 29% more GET and 45% more POST requests per second than rc.2 ([benchmarks](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/)).
 
 What does not work yet: [Differences from Express](https://joao-oliveira-softtor.github.io/bunnest/docs/differences-from-express/).
 
