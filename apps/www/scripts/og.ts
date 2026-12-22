@@ -16,7 +16,7 @@ const svg = `
   <text x="88" y="372" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="34" fill="#c2c6d0">An HTTP adapter that runs your Nest app on Bun.serve().</text>
   <text x="88" y="422" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="34" fill="#c2c6d0">One-line swap. The fastest NestJS adapter we measured.</text>
   <rect x="88" y="490" width="640" height="64" rx="12" fill="#23262f"/>
-  <text x="112" y="532" font-family="Menlo, Consolas, monospace" font-size="28" fill="#f5d6a3">bun add @softtor/bunnest-platform</text>
+  <text x="112" y="532" font-family="Menlo, Consolas, monospace" font-size="28" fill="#f5d6a3">bun add @softtor/bunnest-platform@next</text>
   <text x="1112" y="590" text-anchor="end" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="26" fill="#9aa0ad">joao-oliveira-softtor.github.io/bunnest</text>
 </svg>`;
 
