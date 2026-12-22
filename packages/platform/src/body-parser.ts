@@ -1,7 +1,7 @@
 import { HttpError, parseFailed } from './errors.js';
 import { hasBody, headerOf, mime, typeMatches, type BunRequest } from './request.js';
 import { PASSES, type RequestHandler } from './router.js';
-import { loadQs, parseBytes, parseQuery } from './utils.js';
+import { addPair, loadQs, parseBytes, parseQuery } from './utils.js';
 
 export type ParserType = 'json' | 'urlencoded' | 'text' | 'raw';
 
@@ -89,7 +89,10 @@ async function parseRequest(c: ParserConfig, req: BunRequest, next: (err?: any) 
     checkCharset(c.kind, charset);
     if (c.kind === 'json' && charset === 'utf-8' && !c.options.rawBody && isSized(req)) {
       checkDeclaredLength(req, c.limit);
-      req.body = parseJson(await req.native.text(), c.strict);
+      const text = await req.native.text();
+      // Content-Length understates it on a Request someone rebuilt; a UTF-16 unit is at most 3 bytes
+      if (text.length * 3 > c.limit && Buffer.byteLength(text) > c.limit) throw tooLarge();
+      req.body = parseJson(text, c.strict);
       return next();
     }
     const bytes = await readBody(req, c.limit);
@@ -223,14 +226,15 @@ function parseJson(text: string, strict: boolean): unknown {
   }
 }
 
+const tooLarge = () => new HttpError(413, 'request entity too large', 'entity.too.large');
+
 /** Whether Bun's HTTP server enforces the declared `Content-Length`: not so for `adapter.fetch()`. */
 function isSized(req: BunRequest): boolean {
   return req['server'] !== null && headerOf(req, 'content-length') !== undefined;
 }
 
 function checkDeclaredLength(req: BunRequest, limit: number): void {
-  if (Number(headerOf(req, 'content-length')) > limit)
-    throw new HttpError(413, 'request entity too large', 'entity.too.large');
+  if (Number(headerOf(req, 'content-length')) > limit) throw tooLarge();
 }
 
 /**
@@ -242,8 +246,7 @@ export async function readBody(req: BunRequest, limit: number): Promise<Uint8Arr
   if (headerOf(req, 'content-length') !== undefined) {
     checkDeclaredLength(req, limit);
     const buf = new Uint8Array(await req.native.arrayBuffer());
-    if (buf.byteLength > limit)
-      throw new HttpError(413, 'request entity too large', 'entity.too.large');
+    if (buf.byteLength > limit) throw tooLarge();
     return buf;
   }
   const body = req.native.body;
@@ -258,7 +261,7 @@ export async function readBody(req: BunRequest, limit: number): Promise<Uint8Arr
     received += value.byteLength;
     if (received > limit) {
       await reader.cancel().catch(() => {});
-      throw new HttpError(413, 'request entity too large', 'entity.too.large');
+      throw tooLarge();
     }
     chunks.push(value);
   }
@@ -331,13 +334,6 @@ const unescapeLatin1 = (part: string) =>
 const numericEntities = (value: string) =>
   value.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
 
-function addValue(out: Record<string, string | string[]>, key: string, value: string): void {
-  const existing = Object.hasOwn(out, key) ? out[key] : undefined;
-  if (existing === undefined) out[key] = value;
-  else if (Array.isArray(existing)) existing.push(value);
-  else out[key] = [existing, value];
-}
-
 function addLatin1Pair(
   out: Record<string, string | string[]>,
   pair: string,
@@ -347,7 +343,7 @@ function addLatin1Pair(
   const key = unescapeLatin1(eq === -1 ? pair : pair.slice(0, eq));
   let value = eq === -1 ? '' : unescapeLatin1(pair.slice(eq + 1));
   if (eq !== -1 && entities) value = numericEntities(value);
-  addValue(out, key, value);
+  addPair(out, key, value);
 }
 
 function parseLatin1Form(text: string, entities: boolean | undefined) {

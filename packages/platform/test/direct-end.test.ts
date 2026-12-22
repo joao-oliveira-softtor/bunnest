@@ -90,6 +90,38 @@ describe('a response ended in one go', () => {
     expect(await (await res.response).text()).toBe('x');
   });
 
+  // e.g. a timeout answers and the slow handler answers later: an uncaught error kills the server
+  it.each<[string, (res: BunResponse) => unknown]>([
+    ['send()', (res) => res.send('y')],
+    ['json()', (res) => res.json({ a: 1 })],
+    ['write()', (res) => res.write('y')],
+    ['end(chunk)', (res) => res.end('y')],
+  ])('ignores %s in a later turn', async (_, again) => {
+    const { res } = make();
+    res.send('x');
+    await tick();
+    again(res);
+    await tick();
+    expect(await (await res.response).text()).toBe('x');
+  });
+
+  it('hands a late write to its callback only', async () => {
+    const { res } = make();
+    res.send('x');
+    await tick();
+    const errors: (string | undefined)[] = [];
+    res.write('y', (error: any) => errors.push(error?.code));
+    await tick();
+    expect(errors).toEqual(['ERR_STREAM_WRITE_AFTER_END']);
+  });
+
+  it('lists the header names', () => {
+    const { res } = make();
+    res.setHeader('X-One', '1');
+    res.setHeader('x-two', '2');
+    expect(res.getHeaderNames()).toEqual(['x-one', 'x-two']);
+  });
+
   it('ignores a second end() and refuses more headers', async () => {
     const { res } = make();
     res.send('x');

@@ -274,6 +274,7 @@ export class BunResponse extends LazyWritable {
   // ---- Writable internals -----------------------------------------------------
 
   override write(chunk: any, encoding?: any, cb?: any): boolean {
+    this.destroyEnded(chunk);
     if (this.mode === 'idle') {
       if (this.headWritten) this.flushHeaders();
       else this._implicitHeader();
@@ -282,12 +283,24 @@ export class BunResponse extends LazyWritable {
   }
 
   override end(chunk?: any, encoding?: any, cb?: any): this {
+    this.destroyEnded(chunk);
     if (this.mode === 'idle') {
       if (this.canEndDirect(chunk, encoding, cb)) return this.endDirect(chunk);
       this.mode = 'buffered';
       if (!this.headWritten) this.writeHead(this.statusCode); // lets on-headers listeners run before commit
     }
     return super.end(chunk, encoding, cb);
+  }
+
+  /**
+   * Data written after `endDirect` reaches a stream that, had it existed, would be destroyed by now:
+   * create it that way, or the unheard `write after end` kills the process.
+   */
+  private destroyEnded(chunk: unknown): void {
+    if (!this.endedDirect || this.streamReady || chunk == null || typeof chunk === 'function')
+      return;
+    this.createStream();
+    this.destroy();
   }
 
   /** Whether this `end()` can skip the Writable with no difference a caller could observe. */

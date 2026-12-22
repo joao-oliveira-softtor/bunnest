@@ -74,4 +74,20 @@ describe('body parsers: bodyless and rewritten-header requests', () => {
     });
     expect(res.body).toEqual({ body: { b: 2 }, is: 'json' });
   });
+
+  // e.g. a wrapper that decompresses the body and keeps the original headers
+  it('applies the limit to what it reads when Content-Length understates it', async () => {
+    await boot();
+    const server = { requestIP: () => null, timeout() {} } as any;
+    const res = await t.adapter.fetch(
+      new Request('http://localhost/items', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': '10' },
+        // two bytes per character: over 100 kB in bytes, under it in characters
+        body: JSON.stringify({ a: 'é'.repeat(60_000) }),
+      }),
+      server,
+    );
+    expect(res.status).toBe(413);
+  });
 });
