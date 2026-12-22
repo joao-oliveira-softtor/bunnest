@@ -1,6 +1,6 @@
 import { HttpError, parseFailed } from './errors.js';
-import { hasBody, mime, typeMatches, type BunRequest } from './request.js';
-import type { RequestHandler } from './router.js';
+import { hasBody, headerOf, mime, typeMatches, type BunRequest } from './request.js';
+import { PASSES, type RequestHandler } from './router.js';
 import { loadQs, parseBytes, parseQuery } from './utils.js';
 
 export type ParserType = 'json' | 'urlencoded' | 'text' | 'raw';
@@ -85,8 +85,13 @@ function checkCharset(kind: ParserType, charset: string): void {
 
 async function parseRequest(c: ParserConfig, req: BunRequest, next: (err?: any) => void) {
   try {
-    const charset = charsetOf(req.headers['content-type']) || c.defaultCharset;
+    const charset = charsetOf(headerOf(req, 'content-type')) || c.defaultCharset;
     checkCharset(c.kind, charset);
+    if (c.kind === 'json' && charset === 'utf-8' && !c.options.rawBody && isSized(req)) {
+      checkDeclaredLength(req, c.limit);
+      req.body = parseJson(await req.native.text(), c.strict);
+      return next();
+    }
     const bytes = await readBody(req, c.limit);
     if (c.options.rawBody) req.rawBody = Buffer.from(bytes);
     req.body = decode(c.kind, bytes, charset, c.strict, c.options, c.parameterLimit, c.qs);
@@ -95,6 +100,8 @@ async function parseRequest(c: ParserConfig, req: BunRequest, next: (err?: any) 
     next(error);
   }
 }
+
+const passes = (req: BunRequest): boolean => req.body !== undefined || !hasBody(req);
 
 export function createBodyParser(
   kind: ParserType,
@@ -116,9 +123,10 @@ export function createBodyParser(
   const matches = typeMatcher(options.type ?? DEFAULT_TYPES[kind]);
   // Plain function: early exits call next() without creating a promise.
   const parser: RequestHandler = (req, _res, next) => {
-    if (req.body !== undefined || !hasBody(req) || req.bodyUsed || !matches(req)) return next();
+    if (passes(req) || req.bodyUsed || !matches(req)) return next();
     return parseRequest(config, req, next);
   };
+  Object.defineProperty(parser, PASSES, { value: passes });
   Object.defineProperty(parser, 'name', { value: `${kind}Parser` });
   return parser;
 }
@@ -190,25 +198,39 @@ function decode(
   switch (kind) {
     case 'text':
       return text;
-    case 'json': {
-      if (text.length === 0) return {};
-      if (strict) {
-        const first = text.trimStart()[0];
-        if (first !== '{' && first !== '[') {
-          throw parseFailed(
-            new SyntaxError(
-              `Unexpected token '${first ?? ''}', "${text.slice(0, 20)}" is not valid JSON`,
-            ),
-          );
-        }
-      }
-      try {
-        return JSON.parse(text);
-      } catch (error) {
-        throw parseFailed(error);
-      }
+    case 'json':
+      return parseJson(text, strict);
+  }
+}
+
+function parseJson(text: string, strict: boolean): unknown {
+  if (text.length === 0) return {};
+  if (strict) {
+    const code = text.charCodeAt(0);
+    const first = code === 0x7b || code === 0x5b ? text[0] : text.trimStart()[0];
+    if (first !== '{' && first !== '[') {
+      throw parseFailed(
+        new SyntaxError(
+          `Unexpected token '${first ?? ''}', "${text.slice(0, 20)}" is not valid JSON`,
+        ),
+      );
     }
   }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw parseFailed(error);
+  }
+}
+
+/** Whether Bun's HTTP server enforces the declared `Content-Length`: not so for `adapter.fetch()`. */
+function isSized(req: BunRequest): boolean {
+  return req['server'] !== null && headerOf(req, 'content-length') !== undefined;
+}
+
+function checkDeclaredLength(req: BunRequest, limit: number): void {
+  if (Number(headerOf(req, 'content-length')) > limit)
+    throw new HttpError(413, 'request entity too large', 'entity.too.large');
 }
 
 /**
@@ -217,10 +239,8 @@ function decode(
  * can abort as soon as the limit is exceeded.
  */
 export async function readBody(req: BunRequest, limit: number): Promise<Uint8Array> {
-  const declared = req.headers['content-length'];
-  if (declared !== undefined) {
-    if (Number(declared) > limit)
-      throw new HttpError(413, 'request entity too large', 'entity.too.large');
+  if (headerOf(req, 'content-length') !== undefined) {
+    checkDeclaredLength(req, limit);
     const buf = new Uint8Array(await req.native.arrayBuffer());
     if (buf.byteLength > limit)
       throw new HttpError(413, 'request entity too large', 'entity.too.large');
@@ -258,7 +278,7 @@ function typeMatcher(
   if (typeof type === 'function') return type;
   const types = Array.isArray(type) ? type : [type];
   return (req) => {
-    const actual = mime(req.headers['content-type']);
+    const actual = mime(headerOf(req, 'content-type'));
     return !!actual && types.some((t) => typeMatches(actual, t));
   };
 }
@@ -267,7 +287,8 @@ const PARAMETER = /;\s*([^\s=;]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^;]*)/g;
 
 /** The first `charset` parameter, lower case; a quoted value is one token. Empty counts as none. */
 function charsetOf(contentType: string | undefined): string | undefined {
-  for (const [, name, value] of (contentType ?? '').matchAll(PARAMETER)) {
+  if (!contentType?.includes(';')) return undefined;
+  for (const [, name, value] of contentType.matchAll(PARAMETER)) {
     if (name!.toLowerCase() !== 'charset') continue;
     return value!
       .replace(/^"(.*)"$/, (_, v: string) => v.replace(/\\(.)/g, '$1'))

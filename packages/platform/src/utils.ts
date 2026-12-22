@@ -15,23 +15,53 @@ export const stripEndSlash = (path: string): string =>
 export function parseQuery(search: string): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   if (!search || search === '?') return out;
-  const params = new URLSearchParams(search);
-  for (const [key, value] of params) {
-    const existing = Object.hasOwn(out, key) ? out[key] : undefined;
-    if (existing === undefined) out[key] = value;
-    else if (Array.isArray(existing)) existing.push(value);
-    else out[key] = [existing, value];
+  // Nothing to decode: split by hand, which costs a fraction of URLSearchParams.
+  if (PLAIN_QUERY.test(search)) {
+    for (const pair of (search[0] === '?' ? search.slice(1) : search).split('&')) {
+      if (!pair) continue;
+      const eq = pair.indexOf('=');
+      if (eq === -1) addPair(out, pair, '');
+      else addPair(out, pair.slice(0, eq), pair.slice(eq + 1));
+    }
+    return out;
   }
+  for (const [key, value] of new URLSearchParams(search)) addPair(out, key, value);
   return out;
+}
+
+/** No percent-escape, no `+`, ASCII only. */
+const PLAIN_QUERY = /^[\x20-\x24\x26-\x2a\x2c-\x7e]*$/;
+
+function addPair(out: Record<string, string | string[]>, key: string, value: string): void {
+  const existing = Object.hasOwn(out, key) ? out[key] : undefined;
+  if (existing === undefined) out[key] = value;
+  else if (Array.isArray(existing)) existing.push(value);
+  else out[key] = [existing, value];
 }
 
 const CHARSET_TYPES = /^(text\/|application\/(json|javascript|xml|.*\+json|.*\+xml))/i;
 
+const MEMO_ENTRIES = 256;
+const MEMO_KEY_LENGTH = 100;
+
+/** Remembers results for the few short strings an app keeps using. Bounded: a key may be user input. */
+export function memoize<T>(compute: (key: string) => T): (key: string) => T {
+  const cache = new Map<string, T>();
+  return (key) => {
+    let value = cache.get(key);
+    if (value === undefined) {
+      value = compute(key);
+      if (cache.size < MEMO_ENTRIES && key.length <= MEMO_KEY_LENGTH) cache.set(key, value);
+    }
+    return value;
+  };
+}
+
 /** Express adds `charset=utf-8` to text-like content types that lack one. */
-export function normalizeContentType(value: string): string {
+export const normalizeContentType = memoize((value: string): string => {
   if (/;\s*charset=/i.test(value)) return value;
   return CHARSET_TYPES.test(value) ? `${value}; charset=utf-8` : value;
-}
+});
 
 const SHORT_TYPES: Record<string, string> = {
   html: 'text/html',

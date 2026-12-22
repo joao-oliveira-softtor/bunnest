@@ -1,0 +1,265 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { Body, Controller, Get, Module, Post, Req, Res } from '@nestjs/common';
+import { connect } from 'node:net';
+import { finished, Readable, Writable } from 'node:stream';
+import { BunRequest, BunResponse, type BunAdapter } from '../src/index.js';
+import { parseQuery } from '../src/utils.js';
+import { bootstrap, type TestApp } from './helpers.js';
+
+const make = (init?: RequestInit) => {
+  const req = new BunRequest(new Request('http://localhost/a', init));
+  const res = new BunResponse(req);
+  req.res = res;
+  return { req, res };
+};
+/** Whether the Node stream behind the object has been created. */
+const hasState = (stream: object) =>
+  Object.hasOwn(stream, '_writableState') || Object.hasOwn(stream, '_readableState');
+const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
+
+describe('a response ended in one go', () => {
+  it('sends the body without creating the streams', async () => {
+    const { req, res } = make();
+    res.json({ a: 'é' });
+    const response = await res.response;
+    expect(await response.text()).toBe('{"a":"é"}');
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(res.headersSent).toBe(true);
+    expect(res.finished).toBe(true);
+    expect(res.writableEnded).toBe(true);
+    expect(res.destroyed).toBe(true);
+    expect(hasState(res)).toBe(false);
+    expect(hasState(req)).toBe(false);
+  });
+
+  it('is still a Node stream', () => {
+    const { req, res } = make();
+    expect(res).toBeInstanceOf(Writable);
+    expect(req).toBeInstanceOf(Readable);
+    expect(res.writable).toBe(true);
+    expect(req.readable).toBe(true);
+  });
+
+  it("emits 'finish' then 'close' once to listeners added before the end", async () => {
+    const { res } = make();
+    const events: string[] = [];
+    res.on('finish', () => events.push('finish'));
+    res.addListener('close', () => events.push('close'));
+    res.send('x');
+    expect(events).toEqual([]);
+    await tick();
+    expect(events).toEqual(['finish', 'close']);
+  });
+
+  it.each(['on', 'once', 'addListener', 'prependListener', 'prependOnceListener'] as const)(
+    "emits 'finish' to a listener added right after the end with %s()",
+    async (method) => {
+      const { res } = make();
+      let calls = 0;
+      res.send('x');
+      res[method]('finish', () => calls++);
+      await tick();
+      expect(calls).toBe(1);
+    },
+  );
+
+  it('calls back stream.finished(), before and long after the end', async () => {
+    const { res } = make();
+    const results: unknown[] = [];
+    res.send('x');
+    finished(res, (err) => results.push(err));
+    await tick();
+    finished(res, (err) => results.push(err));
+    await tick();
+    const late = make().res;
+    late.send('x');
+    await tick();
+    finished(late, (err) => results.push(err));
+    await tick();
+    expect(results).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('reports a write after the end', async () => {
+    const { res } = make();
+    let error: NodeJS.ErrnoException | undefined;
+    res.send('x');
+    res.on('error', (err: Error) => (error = err));
+    res.write('y');
+    await tick();
+    expect(error?.code).toBe('ERR_STREAM_WRITE_AFTER_END');
+    expect(await (await res.response).text()).toBe('x');
+  });
+
+  it('ignores a second end() and refuses more headers', async () => {
+    const { res } = make();
+    res.send('x');
+    res.end();
+    expect(() => res.setHeader('a', 'b')).toThrow('after they are sent');
+    expect(await (await res.response).text()).toBe('x');
+  });
+
+  it('calls the callback of end()', async () => {
+    const { res } = make();
+    let called = false;
+    res.end('x', () => (called = true));
+    await tick();
+    expect(called).toBe(true);
+    expect(await (await res.response).text()).toBe('x');
+  });
+
+  it('adds no Content-Type to a bare end()', async () => {
+    const { res } = make();
+    res.end('x');
+    expect((await res.response).headers.has('content-type')).toBe(false);
+  });
+
+  it('honors the encoding of end()', async () => {
+    const { res } = make();
+    res.end('eA==', 'base64');
+    expect(await (await res.response).text()).toBe('x');
+  });
+
+  it.each([204, 205, 304])('sends no body with %i', async (status) => {
+    const { res } = make();
+    res.status(status).send('x');
+    expect((await res.response).body).toBeNull();
+  });
+
+  it('runs a writeHead() wrapper before the headers go out, as on-headers needs', async () => {
+    const { res } = make();
+    const writeHead = res.writeHead;
+    res.writeHead = function (this: BunResponse, ...args: Parameters<typeof writeHead>) {
+      this.setHeader('x-late', '1');
+      return writeHead.apply(this, args);
+    } as typeof writeHead;
+    res.send('x');
+    expect((await res.response).headers.get('x-late')).toBe('1');
+  });
+
+  it('keeps every header, repeated ones included', async () => {
+    const { res } = make();
+    res.setHeader('X-A', '1');
+    res.appendHeader('Set-Cookie', 'a=1');
+    res.appendHeader('Set-Cookie', 'b=2');
+    res.send('x');
+    const { headers } = await res.response;
+    expect(headers.get('x-a')).toBe('1');
+    expect(headers.getSetCookie()).toEqual(['a=1', 'b=2']);
+  });
+});
+
+@Controller()
+class EchoController {
+  @Post()
+  echo(@Body() body: unknown) {
+    return { body };
+  }
+  @Get('stream-after')
+  streamAfter(@Req() req: BunRequest, @Res() res: BunResponse) {
+    req.on('close', () => {});
+    res.send(String(req.readable));
+  }
+}
+@Module({ controllers: [EchoController] })
+class EchoModule {}
+
+describe('JSON bodies read from a socket', () => {
+  let t: TestApp;
+  let adapter: BunAdapter;
+  beforeAll(async () => {
+    t = await bootstrap(EchoModule, {
+      adapter: { bodyLimit: 64 },
+      configure: (_app, a) => void (adapter = a),
+    });
+  });
+  afterAll(() => t.close());
+
+  const post = (body: BodyInit, type: string) =>
+    t.json('/', { method: 'POST', headers: { 'content-type': type }, body });
+
+  // The socket path reads text, adapter.fetch() reads bytes: both must answer the same.
+  const json = 'application/json';
+  const cases: [string, string | Uint8Array<ArrayBuffer>, string][] = [
+    ['an object', '{"a":"é"}', json],
+    ['an array after spaces', '  [1,2]', json],
+    ['a byte order mark', new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d]), json],
+    ['invalid UTF-8', new Uint8Array([0x5b, 0x22, 0xff, 0x22, 0x5d]), json],
+    ['a primitive', '1', json],
+    ['broken JSON', '{"a":', json],
+    ['a charset', '{"a":"é"}', 'application/json; charset=UTF-8'],
+    ['an unsupported charset', '{}', 'application/json; charset=koi8-r'],
+    ['a +json type', '{"a":1}', 'application/vnd.api+json'],
+    ['too many bytes', JSON.stringify({ a: 'x'.repeat(100) }), json],
+  ];
+  it.each(cases)('answers %s like adapter.fetch()', async (_, body, type) => {
+    const headers = { 'content-type': type };
+    const inProcess = await adapter.fetch(
+      new Request('http://localhost/', {
+        method: 'POST',
+        headers: { ...headers, 'content-length': String(Buffer.byteLength(body)) },
+        body,
+      }),
+    );
+    const socket = await post(body, type);
+    expect(socket.body).toEqual(await inProcess.json());
+    expect(socket.status).toBe(inProcess.status);
+  });
+
+  it('treats Content-Length: 0 as an empty object', async () => {
+    const { port } = new URL(t.url);
+    const reply = await new Promise<string>((resolve, reject) => {
+      const socket = connect(Number(port), '127.0.0.1', () =>
+        socket.write(
+          'POST / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 0\r\n\r\n',
+        ),
+      );
+      let data = '';
+      socket.on('data', (chunk) => (data += chunk));
+      socket.on('close', () => resolve(data));
+      socket.on('error', reject);
+    });
+    expect(reply).toEndWith('{"body":{}}');
+  });
+
+  it('creates the request stream when a handler listens to it', async () => {
+    expect(await (await t.fetch('/stream-after')).text()).toBe('true');
+  });
+});
+
+describe('request and response hooks', () => {
+  it('run when they are set after the adapter is built', async () => {
+    const calls: string[] = [];
+    const t = await bootstrap(EchoModule, {
+      configure: (_app, adapter) => {
+        adapter.setOnRequestHook((_req, _res, next) => {
+          calls.push('request');
+          next();
+        });
+        adapter.setOnResponseHook(() => void calls.push('response'));
+      },
+    });
+    await (await t.fetch('/stream-after')).text();
+    await tick();
+    await t.close();
+    expect(calls).toEqual(['request', 'response']);
+  });
+});
+
+describe('parseQuery', () => {
+  it('reads undecoded queries exactly as URLSearchParams does', () => {
+    const alphabet = ['a', 'b', '=', '&', '?', '[', ']', ' ', '#', ';', '/', '%', '+', '%41', 'é'];
+    let seed = 7;
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 20_000; i++) {
+      const text = Array.from({ length: random(12) }, () => alphabet[random(alphabet.length)]);
+      const search = (random(2) ? '?' : '') + text.join('');
+      const expected: Record<string, string | string[]> = {};
+      const params = new URLSearchParams(search);
+      for (const key of new Set(params.keys())) {
+        const values = params.getAll(key);
+        expected[key] = values.length === 1 ? values[0]! : values;
+      }
+      expect(parseQuery(search)).toEqual(expected);
+    }
+  });
+});

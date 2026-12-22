@@ -4,6 +4,7 @@ import type { Stats } from 'node:fs';
 import { pipeline, Readable, Writable } from 'node:stream';
 import { HttpException } from '@nestjs/common';
 import type { BunFile } from 'bun';
+import { LazyWritable } from './lazy-stream.js';
 import type { BunRequest } from './request.js';
 import type { NextFunction } from './router.js';
 import { contentDisposition, sendStat, type SendOptions } from './send.js';
@@ -11,6 +12,7 @@ import {
   escapeHtml,
   isObject,
   lookupType,
+  memoize,
   negotiateRedirectType,
   normalizeContentType,
   statusText,
@@ -52,6 +54,7 @@ type HeaderValue = string | string[];
 type Mode = 'idle' | 'buffered' | 'streaming';
 
 const EMPTY_STATUSES = new Set([204, 205, 304]);
+const EMPTY_BODY = new Uint8Array(0);
 /** Bytes queued for the socket before `_write` holds its callback (backpressure). */
 const STREAM_HWM = 64 * 1024;
 
@@ -62,14 +65,17 @@ const STREAM_HWM = 64 * 1024;
  * SSE stream and `StreamableFile` into the response with `stream.pipe()`,
  * which is why the response must speak that interface.
  *
- * Two paths:
- * - `end(body)` with no prior write → the whole body is buffered and sent as
- *   one fixed-length `Response` (the common case).
+ * Three paths:
+ * - `end(body)` on a response nothing has used as a stream → the body goes straight into the
+ *   `Response` (`endDirect`, the common case). The Writable state is not even created; a later
+ *   access to it finds a stream that has ended.
+ * - `end(body)` with no prior write, otherwise → the whole body is buffered and sent as
+ *   one fixed-length `Response`.
  * - `write()` / `writeHead()` / `flushHeaders()` → headers are committed and
  *   the body becomes a `ReadableStream`; every later write is enqueued. This
  *   is what SSE and `StreamableFile` use.
  */
-export class BunResponse extends Writable {
+export class BunResponse extends LazyWritable {
   statusCode = 200;
   statusMessage = '';
   locals: Record<string, unknown> = {};
@@ -78,34 +84,72 @@ export class BunResponse extends Writable {
   readonly response: Promise<Response>;
   [key: string]: unknown;
 
-  private readonly headerMap = new Map<string, { name: string; value: HeaderValue }>();
+  /** Created by the first header set. */
+  private headerMap: Map<string, { name: string; value: HeaderValue }> | null = null;
   private mode: Mode = 'idle';
   private committed = false;
-  private chunks: Buffer[] = [];
-  private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  declare private chunks: Buffer[] | null;
+  declare private controller: ReadableStreamDefaultController<Uint8Array> | null;
   private resolveResponse!: (response: Response) => void;
-  private fileBody: BunFile | null = null;
-  private noRanges = false;
+  declare private fileBody: BunFile | null;
+  declare private noRanges: boolean;
   /** Callback of the last write, held until the socket has read what is queued. */
-  private pendingWrite: (() => void) | null = null;
+  declare private pendingWrite: (() => void) | null;
+  /** Whether the Writable state exists. */
+  private streamReady = false;
+  /** `endDirect` sent the response while the Writable state did not exist. */
+  private endedDirect = false;
 
   constructor(req: BunRequest) {
-    super({ decodeStrings: true });
+    super();
     this.req = req;
     this.response = new Promise((resolve) => {
       this.resolveResponse = resolve;
     });
   }
 
+  /** @internal Called once the Writable state exists; brings it up to date with `endDirect`. */
+  _streamReady(): void {
+    this.streamReady = true;
+    if (this.endedDirect) super.end();
+  }
+
   /** Watching `'close'` means the caller cares about disconnects, so start propagating aborts. */
   override on(event: string | symbol, listener: (...args: any[]) => void): this {
     if (event === 'close') this.req.watchAbort();
-    return super.on(event, listener);
+    super.on(event, listener);
+    return this.listenerAdded();
   }
 
   override once(event: string | symbol, listener: (...args: any[]) => void): this {
     if (event === 'close') this.req.watchAbort();
-    return super.once(event, listener);
+    super.once(event, listener);
+    return this.listenerAdded();
+  }
+
+  override addListener(event: string | symbol, listener: (...args: any[]) => void): this {
+    super.addListener(event, listener);
+    return this.listenerAdded();
+  }
+
+  override prependListener(event: string | symbol, listener: (...args: any[]) => void): this {
+    super.prependListener(event, listener);
+    return this.listenerAdded();
+  }
+
+  override prependOnceListener(event: string | symbol, listener: (...args: any[]) => void): this {
+    super.prependOnceListener(event, listener);
+    return this.listenerAdded();
+  }
+
+  /** `'finish'` and `'close'` come from the Writable, which `endDirect` left uncreated. */
+  private listenerAdded(): this {
+    if (this.endedDirect && !this.streamReady) this.createStream();
+    return this;
+  }
+
+  private createStream(): void {
+    void (this as unknown as { _writableState: unknown })._writableState;
   }
 
   // ---- Node ServerResponse surface -----------------------------------------
@@ -133,10 +177,9 @@ export class BunResponse extends Writable {
 
   setHeader(name: string, value: HeaderValue | number): this {
     this.assertHeadersNotSent();
-    assertHeaderName(name);
+    const key = headerKey(name);
     assertHeaderValue(name, value);
-    const key = name.toLowerCase();
-    this.headerMap.set(key, {
+    (this.headerMap ??= new Map()).set(key, {
       name,
       value: Array.isArray(value) ? value.map(String) : String(value),
     });
@@ -144,37 +187,37 @@ export class BunResponse extends Writable {
   }
 
   getHeader(name: string): HeaderValue | undefined {
-    return this.headerMap.get(name.toLowerCase())?.value;
+    return this.headerMap?.get(lowerCase(name))?.value;
   }
 
   getHeaders(): Record<string, HeaderValue> {
     const out: Record<string, HeaderValue> = {};
-    for (const [key, { value }] of this.headerMap) out[key] = value;
+    for (const [key, { value }] of this.headerMap ?? []) out[key] = value;
     return out;
   }
 
   getHeaderNames(): string[] {
-    return [...this.headerMap.keys()];
+    return [...(this.headerMap?.keys() ?? [])];
   }
 
   hasHeader(name: string): boolean {
-    return this.headerMap.has(name.toLowerCase());
+    return this.headerMap !== null && this.headerMap.has(lowerCase(name));
   }
 
   removeHeader(name: string): void {
     this.assertHeadersNotSent();
-    this.headerMap.delete(name.toLowerCase());
+    this.headerMap?.delete(name.toLowerCase());
   }
 
   appendHeader(name: string, value: HeaderValue): this {
     this.assertHeadersNotSent();
-    assertHeaderName(name);
+    const key = headerKey(name);
     assertHeaderValue(name, value);
-    const key = name.toLowerCase();
-    const existing = this.headerMap.get(key);
+    const headerMap = (this.headerMap ??= new Map());
+    const existing = headerMap.get(key);
     const incoming = Array.isArray(value) ? value : [value];
     if (!existing) {
-      this.headerMap.set(key, { name, value: incoming.length === 1 ? incoming[0]! : incoming });
+      headerMap.set(key, { name, value: incoming.length === 1 ? incoming[0]! : incoming });
     } else {
       const current = Array.isArray(existing.value) ? existing.value : [existing.value];
       existing.value = [...current, ...incoming];
@@ -240,10 +283,49 @@ export class BunResponse extends Writable {
 
   override end(chunk?: any, encoding?: any, cb?: any): this {
     if (this.mode === 'idle') {
+      if (this.canEndDirect(chunk, encoding, cb)) return this.endDirect(chunk);
       this.mode = 'buffered';
       if (!this.headWritten) this.writeHead(this.statusCode); // lets on-headers listeners run before commit
     }
     return super.end(chunk, encoding, cb);
+  }
+
+  /** Whether this `end()` can skip the Writable with no difference a caller could observe. */
+  private canEndDirect(chunk: unknown, encoding: unknown, callback: unknown): boolean {
+    return (
+      !this.streamReady &&
+      !this.headWritten &&
+      encoding === undefined &&
+      callback === undefined &&
+      (chunk === undefined || typeof chunk === 'string' || chunk instanceof Uint8Array) &&
+      this.fileBody === null &&
+      this.req.method !== 'HEAD' &&
+      // on-headers wraps writeHead to run its listeners right before the headers go out
+      this.writeHead === BunResponse.prototype.writeHead &&
+      !this.headerMap?.has('transfer-encoding')
+    );
+  }
+
+  private endDirect(chunk: string | Uint8Array | undefined): this {
+    this.statusCode = validStatusCode(this.statusCode);
+    this.mode = 'buffered';
+    this.headWritten = true;
+    this.endedDirect = true;
+    let body: BodyInit | null = null;
+    if (!EMPTY_STATUSES.has(this.statusCode)) {
+      // a Response adds a text/plain Content-Type of its own to a string, but not to bytes
+      body = (
+        chunk === undefined
+          ? EMPTY_BODY
+          : typeof chunk === 'string' && !this.headerMap?.has('content-type')
+            ? Buffer.from(chunk)
+            : chunk
+      ) as BodyInit;
+    }
+    this.commit(body);
+    // Someone listens for 'finish' or 'close': let the Writable end and emit them.
+    if ((this as unknown as { _events?: object })._events) this.createStream();
+    return this;
   }
 
   override _write(
@@ -252,7 +334,7 @@ export class BunResponse extends Writable {
     callback: (error?: Error | null) => void,
   ): void {
     if (this.mode === 'buffered') {
-      this.chunks.push(chunk);
+      (this.chunks ??= []).push(chunk);
     } else if (this.controller) {
       try {
         this.controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
@@ -296,9 +378,9 @@ export class BunResponse extends Writable {
   }
 
   private commitBuffered(): void {
-    const body =
-      this.fileBody ?? (this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks));
-    this.chunks = [];
+    const chunks = this.chunks ?? [];
+    const body = this.fileBody ?? (chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks));
+    this.chunks = null;
     this.commit(this.isBodyless() ? null : (this.wireBody(body) as unknown as BodyInit), body);
   }
 
@@ -358,9 +440,14 @@ export class BunResponse extends Writable {
     }
   }
 
-  private buildHeaders(bufferedBody?: Buffer | BunFile): Headers {
+  private buildHeaders(bufferedBody?: Buffer | BunFile): Headers | Record<string, string> {
+    // The usual lone Content-Type: an object literal spares creating a Headers to be copied.
+    if (this.headerMap?.size === 1 && this.req.method !== 'HEAD') {
+      for (const { name, value } of this.headerMap.values())
+        if (typeof value === 'string') return { [name]: value };
+    }
     const headers = new Headers();
-    for (const { name, value } of this.headerMap.values()) {
+    for (const { name, value } of this.headerMap?.values() ?? []) {
       if (Array.isArray(value)) for (const v of value) headers.append(name, v);
       else headers.set(name, value);
     }
@@ -416,7 +503,7 @@ export class BunResponse extends Writable {
       for (const [name, v] of Object.entries(field)) this.set(name, v);
       return this;
     }
-    if (field.toLowerCase() === 'content-type' && typeof value === 'string') {
+    if (typeof value === 'string' && lowerCase(field) === 'content-type') {
       return this.setHeader(field, normalizeContentType(value));
     }
     return this.setHeader(field, value ?? '');
@@ -485,7 +572,11 @@ export class BunResponse extends Writable {
 
   json(body: unknown): this {
     if (!this.hasHeader('Content-Type')) this.set('Content-Type', 'application/json');
-    return this.send(JSON.stringify(body));
+    const text = JSON.stringify(body) as string | undefined;
+    // send() would only check the Content-Type again; middleware that wraps it must still see it
+    if (text === undefined || this.send !== BunResponse.prototype.send) return this.send(text);
+    this.end(text);
+    return this;
   }
 
   jsonp(body: unknown): this {
@@ -502,7 +593,7 @@ export class BunResponse extends Writable {
       this.end(body);
       return this;
     }
-    if (Buffer.isBuffer(body) || body instanceof Uint8Array) {
+    if (body instanceof Uint8Array) {
       if (!this.hasHeader('Content-Type'))
         this.setHeader('Content-Type', 'application/octet-stream');
       this.end(Buffer.isBuffer(body) ? body : Buffer.from(body));
@@ -650,6 +741,28 @@ export class BunResponse extends Writable {
   viewRenderer?: (view: string, options: object) => Promise<string>;
 }
 
+// Starting values of the fields only streamed and file responses write; on the prototype (hence
+// `declare` in the class) they cost nothing per request.
+Object.assign(BunResponse.prototype, {
+  chunks: null,
+  controller: null,
+  fileBody: null,
+  noRanges: false,
+  pendingWrite: null,
+});
+
+// After `endDirect` the stream is over: these answer so without creating it just to be asked.
+// Defined here because TypeScript types them as plain fields of Writable.
+for (const name of ['writableEnded', 'writableFinished', 'destroyed', 'closed'] as const) {
+  const inherited = Object.getOwnPropertyDescriptor(Writable.prototype, name)!;
+  Object.defineProperty(BunResponse.prototype, name, {
+    ...inherited,
+    get(this: BunResponse) {
+      return this['endedDirect'] && !this['streamReady'] ? true : inherited.get!.call(this);
+    },
+  });
+}
+
 function assertSendFilePath(path: unknown, root: string | undefined): void {
   if (!path) throw new TypeError('path argument is required to res.sendFile');
   if (typeof path !== 'string') throw new TypeError('path must be a string to res.sendFile');
@@ -733,22 +846,26 @@ function assertStatusMessage(statusMessage: string): void {
   }
 }
 
-function assertHeaderName(name: string): void {
+const lowerCase = memoize((name: string): string => name.toLowerCase());
+
+/** The lower-cased name, once it is known to be one Node accepts. */
+const headerKey = memoize((name: string): string => {
   if (!TOKEN.test(name)) {
     throw Object.assign(new TypeError(`Header name must be a valid HTTP token ["${name}"]`), {
       code: 'ERR_INVALID_HTTP_TOKEN',
     });
   }
-}
+  return name.toLowerCase();
+});
+
+const hasInvalidChar = (v: unknown): boolean => /[^\t\x20-\x7e\x80-\xff]/.test(String(v));
 
 /** Node's `res.setHeader` throws for a value with a character outside `\t\x20-\x7e\x80-\xff`. */
 function assertHeaderValue(name: string, value: HeaderValue | number): void {
-  for (const v of Array.isArray(value) ? value : [value]) {
-    if (/[^\t\x20-\x7e\x80-\xff]/.test(String(v))) {
-      throw Object.assign(new TypeError(`Invalid character in header content ["${name}"]`), {
-        code: 'ERR_INVALID_CHAR',
-      });
-    }
+  if (Array.isArray(value) ? value.some(hasInvalidChar) : hasInvalidChar(value)) {
+    throw Object.assign(new TypeError(`Invalid character in header content ["${name}"]`), {
+      code: 'ERR_INVALID_CHAR',
+    });
   }
 }
 
