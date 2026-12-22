@@ -26,13 +26,13 @@ Requires Bun ≥ 1.4 and NestJS ≥ 12. In a monorepo, keep a `tsconfig.json` at
 
 ## Why
 
-- **Speed.** The fastest of the four NestJS HTTP adapters we measured on the Bun runtime. 1.0.0-rc.3 serves 20-25% more requests per second than rc.2 and spends up to 30% less CPU per request. Median ratios (WSL2, not bare metal; [method](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/#100-rc3)):
+- **Speed.** The fastest of the four NestJS HTTP adapters we measured on the Bun runtime. 1.0.0-rc.3 served 29% more GET and 45% more POST requests per second than rc.2. Median ratios on a 6-vCPU VPS with Bun 1.5.0 ([method and a second machine](https://joao-oliveira-softtor.github.io/bunnest/docs/benchmarks/#100-rc3)):
 
   | `bunnest` compared with | GET /users/:id | POST /users (JSON) |
   |---|---:|---:|
-  | `@nestjs/platform-express` | 1.6x | 1.7x |
-  | `@nestjs/platform-fastify` | 1.26x | 1.23x |
-  | `@nestjs/platform-node` | 1.13x | 1.18x |
+  | `@nestjs/platform-express` | 1.75x | 2.07x |
+  | `@nestjs/platform-fastify` | 1.34x | 1.37x |
+  | `@nestjs/platform-node` | 1.25x | 1.23x |
 
   An earlier measurement, in requests per second:
 
