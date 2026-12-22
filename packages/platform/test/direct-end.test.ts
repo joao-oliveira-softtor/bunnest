@@ -151,6 +151,15 @@ describe('a response ended in one go', () => {
     expect(res.listenerCount('error')).toBe(1);
   });
 
+  it('adds no error listener for a late end() without data', async () => {
+    const { res } = make({ method: 'HEAD' });
+    res.send('x');
+    res.end();
+    res.end(() => {});
+    await tick();
+    expect(res.listenerCount('error')).toBe(0);
+  });
+
   // pipe() listens for 'error' itself and re-emits it if it was the only one listening
   it('survives a stream piped into a finished reply', async () => {
     const { res } = make({ method: 'HEAD' });
