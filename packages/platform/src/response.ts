@@ -308,9 +308,7 @@ export class BunResponse extends LazyWritable {
     return (
       !this.streamReady &&
       !this.headWritten &&
-      encoding === undefined &&
-      callback === undefined &&
-      (chunk === undefined || typeof chunk === 'string' || chunk instanceof Uint8Array) &&
+      isPlainBody(chunk, encoding, callback) &&
       this.fileBody === null &&
       this.req.method !== 'HEAD' &&
       // on-headers wraps writeHead to run its listeners right before the headers go out
@@ -454,21 +452,23 @@ export class BunResponse extends LazyWritable {
   }
 
   private buildHeaders(bufferedBody?: Buffer | BunFile): Headers | Record<string, string> {
-    // The usual lone Content-Type: an object literal spares creating a Headers to be copied.
-    if (this.headerMap?.size === 1 && this.req.method !== 'HEAD') {
-      for (const { name, value } of this.headerMap.values())
-        if (typeof value === 'string') return { [name]: value };
-    }
+    const lone = this.loneHeader();
+    if (lone) return lone;
     const headers = new Headers();
     for (const { name, value } of this.headerMap?.values() ?? []) {
       if (Array.isArray(value)) for (const v of value) headers.append(name, v);
       else headers.set(name, value);
     }
-    if (this.req.method === 'HEAD' && bufferedBody && !headers.has('content-length')) {
-      const size = 'size' in bufferedBody ? bufferedBody.size : bufferedBody.byteLength;
-      headers.set('content-length', String(size));
-    }
+    if (this.req.method === 'HEAD' && bufferedBody) declareLength(headers, bufferedBody);
     return headers;
+  }
+
+  /** The usual lone Content-Type: an object literal spares creating a Headers to be copied. */
+  private loneHeader(): Record<string, string> | null {
+    if (this.headerMap?.size !== 1 || this.req.method === 'HEAD') return null;
+    for (const { name, value } of this.headerMap.values())
+      if (typeof value === 'string') return { [name]: value };
+    return null;
   }
 
   /** Bun's Response rejects statuses outside 200-599 (except 101), which Express would send. */
@@ -774,6 +774,18 @@ for (const name of ['writableEnded', 'writableFinished', 'destroyed', 'closed'] 
       return this['endedDirect'] && !this['streamReady'] ? true : inherited.get!.call(this);
     },
   });
+}
+
+/** An `end()` with no encoding or callback, and nothing but text or bytes. */
+function isPlainBody(chunk: unknown, encoding: unknown, callback: unknown): boolean {
+  if (encoding !== undefined || callback !== undefined) return false;
+  return chunk === undefined || typeof chunk === 'string' || chunk instanceof Uint8Array;
+}
+
+/** A HEAD reply declares the length of the body it does not send. */
+function declareLength(headers: Headers, body: Buffer | BunFile): void {
+  if (headers.has('content-length')) return;
+  headers.set('content-length', String('size' in body ? body.size : body.byteLength));
 }
 
 function assertSendFilePath(path: unknown, root: string | undefined): void {

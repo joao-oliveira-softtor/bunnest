@@ -88,11 +88,7 @@ async function parseRequest(c: ParserConfig, req: BunRequest, next: (err?: any) 
     const charset = charsetOf(headerOf(req, 'content-type')) || c.defaultCharset;
     checkCharset(c.kind, charset);
     if (c.kind === 'json' && charset === 'utf-8' && !c.options.rawBody && isSized(req)) {
-      checkDeclaredLength(req, c.limit);
-      const text = await req.native.text();
-      // Content-Length understates it on a Request someone rebuilt; a UTF-16 unit is at most 3 bytes
-      if (text.length * 3 > c.limit && Buffer.byteLength(text) > c.limit) throw tooLarge();
-      req.body = parseJson(text, c.strict);
+      req.body = parseJson(await readText(req, c.limit), c.strict);
       return next();
     }
     const bytes = await readBody(req, c.limit);
@@ -227,6 +223,15 @@ function parseJson(text: string, strict: boolean): unknown {
 }
 
 const tooLarge = () => new HttpError(413, 'request entity too large', 'entity.too.large');
+
+/** The fast path of `readBody`: the body as text, with no copy of its bytes. */
+async function readText(req: BunRequest, limit: number): Promise<string> {
+  checkDeclaredLength(req, limit);
+  const text = await req.native.text();
+  // Content-Length understates it on a Request someone rebuilt; a UTF-16 unit is at most 3 bytes
+  if (text.length * 3 > limit && Buffer.byteLength(text) > limit) throw tooLarge();
+  return text;
+}
 
 /** Whether Bun's HTTP server enforces the declared `Content-Length`: not so for `adapter.fetch()`. */
 function isSized(req: BunRequest): boolean {
