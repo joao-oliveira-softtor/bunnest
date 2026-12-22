@@ -3,7 +3,8 @@ import { Body, Controller, Get, Module, Post, Req, Res } from '@nestjs/common';
 import { connect } from 'node:net';
 import { finished, Readable, Writable } from 'node:stream';
 import { BunRequest, BunResponse, type BunAdapter } from '../src/index.js';
-import { parseQuery } from '../src/utils.js';
+import { hasBody, headerOf } from '../src/request.js';
+import { memoize, parseQuery } from '../src/utils.js';
 import { bootstrap, type TestApp } from './helpers.js';
 
 const make = (init?: RequestInit) => {
@@ -294,4 +295,24 @@ describe('parseQuery', () => {
       expect(parseQuery(search)).toEqual(expected);
     }
   });
+});
+
+describe('reading headers without building the map', () => {
+  it('keeps an empty header as an empty string, as req.headers does', () => {
+    const { req } = make({ headers: { 'x-empty': '' } });
+    expect(headerOf(req, 'x-empty')).toBe('');
+    expect(req.headers['x-empty']).toBe('');
+  });
+
+  it('sees no body behind a Content-Length that is not a number', () => {
+    const { req } = make({ headers: { 'content-length': 'abc' } });
+    expect(hasBody(req)).toBe(false);
+  });
+});
+
+it('remembers a key of up to 100 characters and no longer', () => {
+  let calls = 0;
+  const get = memoize((key: string) => `${++calls}:${key.length}`);
+  for (const length of [100, 100, 101, 101]) get('a'.repeat(length));
+  expect(calls).toBe(3);
 });
