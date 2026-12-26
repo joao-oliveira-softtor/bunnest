@@ -93,6 +93,7 @@ The last 31 to get a test were `math-grpc` and `orders-grpc` (gRPC next to HTTP 
 | WebSocket gateways | ✅ [`@softtor/bunnest-ws`](../websockets/) (`BunWsAdapter`: one path per gateway, `{ event, data }` messages, pub/sub rooms, `messageParser` and `setMessageParser()`; `verifyClient` refused at startup) |
 | Socket.IO gateways | ✅ [`@softtor/bunnest-socket.io`](../websockets/#socketio) (`BunIoAdapter`: namespaces, rooms, acks, middleware, `websocket` and `polling` on the HTTP port) |
 | Multipart via `@UploadedFile()` and `FileInterceptor` & co. (install `multer`) | ✅ |
+| Single-file executables (`bun build --compile`, and `bun compile` on Bun 1.5+), with `multer`, `qs` and the view engines included when installed; view and static files stay on disk | ✅ |
 | Multipart via `req.native.formData()` (Web `Request`, limit via `serve.maxRequestBodySize`) | ✅ |
 
 ## Ecosystem packages

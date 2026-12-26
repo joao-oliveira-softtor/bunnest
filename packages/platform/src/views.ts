@@ -88,7 +88,8 @@ function builtin(name: 'ejs' | 'hbs' | 'handlebars' | 'pug'): ViewEngine {
       return {
         extension: 'ejs',
         async render(file, data) {
-          const ejs = await load('ejs');
+          // @ts-ignore optional package
+          const ejs = interop(await import('ejs').catch(notInstalled('ejs')));
           return ejs.renderFile(file, data, { async: true });
         },
       };
@@ -97,7 +98,8 @@ function builtin(name: 'ejs' | 'hbs' | 'handlebars' | 'pug'): ViewEngine {
       return {
         extension: 'hbs',
         async render(file, data) {
-          const hbs = await load('handlebars');
+          // @ts-ignore optional package
+          const hbs = interop(await import('handlebars').catch(notInstalled('handlebars')));
           return hbs.compile(await Bun.file(file).text())(data);
         },
       };
@@ -105,18 +107,20 @@ function builtin(name: 'ejs' | 'hbs' | 'handlebars' | 'pug'): ViewEngine {
       return {
         extension: 'pug',
         async render(file, data) {
-          const pug = await load('pug');
+          // @ts-ignore optional package
+          const pug = interop(await import('pug').catch(notInstalled('pug')));
           return pug.renderFile(file, data as Record<string, unknown>);
         },
       };
   }
 }
 
-async function load(pkg: string): Promise<any> {
-  try {
-    const mod = await import(pkg);
-    return mod.default ?? mod;
-  } catch {
+// The engines are imported by literal name so that `bun build --compile` puts the installed ones in
+// the executable; the .catch() keeps a missing one from being a build error.
+const interop = (mod: any): any => mod.default ?? mod;
+
+function notInstalled(pkg: string): () => never {
+  return () => {
     throw new Error(`View engine "${pkg}" is not installed. Run: bun add ${pkg}`);
-  }
+  };
 }

@@ -14,7 +14,6 @@ import {
 import { isFunction, isNil, isPlainObject } from '@nestjs/common/internal';
 import * as coreInternal from '@nestjs/core/internal';
 import { catchError, throwError, type MonoTypeOperatorFunction } from 'rxjs';
-import { createRequire } from 'node:module';
 import { finished } from 'node:stream';
 import {
   DEFAULT_FIELD_NAME_LIMITS,
@@ -417,11 +416,22 @@ function isMulterExceptionCode(code: unknown): code is keyof typeof multerExcept
   return typeof code === 'string' && Object.hasOwn(multerExceptions, code);
 }
 
+// The literal require() lets `bun build --compile` put multer in the executable; inside try/catch,
+// a missing multer is not a build error.
+function requireMulter(): any {
+  try {
+    return require('multer');
+    // oxlint-disable-next-line no-useless-catch
+  } catch (error) {
+    throw error;
+  }
+}
+
 /**
  * Loads `multer` when an interceptor is built, not when the package is
  * imported, so an app that never uploads files does not need it installed.
  */
-export function loadMulter(load: (id: string) => any = createRequire(import.meta.url)): any {
+export function loadMulter(load: (id: string) => any = requireMulter): any {
   return loadOptional(
     'multer',
     'The file upload interceptors (FileInterceptor, FilesInterceptor, FileFieldsInterceptor, AnyFilesInterceptor, NoFilesInterceptor) need the optional peer dependency multer: bun add multer',
